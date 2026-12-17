@@ -6,13 +6,27 @@ input_file: parser/resources/invalid/unknown_primop.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: ParseError(
+        UnexpectedToken(
+            0..1,
+            [
+                "expression"
+            ]
+        )
+    ),
+    pos: Original(
+        0..22
+    )
+}
 
 ## Errors
 
 UnexpectedToken(
     0..1,
-    []
+    [
+        "expression"
+    ]
 )
   |
 1 | %nonexistent/primop% 1

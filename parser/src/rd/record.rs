@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::{
     PResult, Parser,
     expr::{EXTENDED_IDENT, STRING_START},
-    tokens::TokenKind as K,
+    tokens::{TokenKind as K, TokenSet},
 };
 
 use crate::{
@@ -28,6 +28,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `{ <field decl>, ..., [..] [; <tail>] }`: a record literal or a record type.
     pub(super) fn uni_record(&mut self) -> PResult<UniRecord<'ast>> {
         self.expect(K::LBrace)?;
+        self.open(K::RBrace);
 
         let mut decls = Vec::new();
         let mut pos_ellipsis = TermPos::None;
@@ -40,9 +41,37 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 break;
             }
 
-            decls.push(self.field_decl()?);
+            // test_err recover_record_field_value
+            // { a = 1, b = , c = 3 }
 
-            if !self.eat(K::Comma) {
+            // test_err recover_record_missing_comma
+            // { a = 1 b = 2, c = 3 }
+
+            // test_err recover_record_incomplete_path
+            // { a.b. }
+
+            // A field is a recovery point: a broken field is replaced by a field whose path is an
+            // error node.
+            let start = self.start();
+            let depth = self.delims.len();
+
+            match self.field_decl() {
+                Ok(decl) => decls.push(decl),
+                Err(error) => {
+                    let error = self.recover(error, start, depth);
+
+                    decls.push(FieldDecl::Def(FieldDef {
+                        pos: error.pos,
+                        path: self.alloc.alloc_singleton(FieldPathElem::Expr(error)),
+                        metadata: Default::default(),
+                        value: None,
+                        #[cfg(feature = "incremental-experimental")]
+                        semantic_hash: Default::default(),
+                    }));
+                }
+            }
+
+            if !self.list_separator(K::Comma, TokenSet::new(&[K::RBrace, K::Semicolon])) {
                 break;
             }
         }
@@ -62,7 +91,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             None
         };
 
-        self.expect(K::RBrace)?;
+        self.close(K::RBrace);
 
         // We expect `includes` to be much less common than field definitions, and `includes` to
         // be at most a few fields.
@@ -78,19 +107,21 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let mut defs_seen: HashSet<LocIdent> = HashSet::new();
         let mut includes_seen: HashSet<LocIdent> = HashSet::new();
 
-        let mut handle_include = |include: Include<'ast>| -> PResult<()> {
+        // Duplicate declarations are reported, and the duplicate includes are dropped.
+        let mut errors = Vec::new();
+
+        let mut handle_include = |include: Include<'ast>| {
             if let Some(prev_id) = includes_seen.get(&include.ident) {
-                return Err(ParseError::MultipleFieldDecls {
+                errors.push(ParseError::MultipleFieldDecls {
                     ident: include.ident.ident(),
                     // unwrap(): positions are defined for freshly parsed identifiers.
                     include_span: prev_id.pos.unwrap(),
                     other_span: include.ident.pos.unwrap(),
                 });
+            } else {
+                includes_seen.insert(include.ident);
+                includes.push(include);
             }
-
-            includes_seen.insert(include.ident);
-            includes.push(include);
-            Ok(())
         };
 
         for decl in decls {
@@ -99,17 +130,17 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     defs_seen.extend(field_def.root_as_ident());
                     fields.push(field_def);
                 }
-                FieldDecl::Include(include) => handle_include(include)?,
-                FieldDecl::IncludeList(list) => {
-                    for include in list {
-                        handle_include(include)?;
-                    }
-                }
+                FieldDecl::Include(include) => handle_include(include),
+                FieldDecl::IncludeList(list) => list.into_iter().for_each(&mut handle_include),
             }
         }
 
+        for error in errors {
+            self.report_semantic(error);
+        }
+
         if let Some(id) = defs_seen.intersection(&includes_seen).next() {
-            return Err(ParseError::MultipleFieldDecls {
+            self.report_semantic(ParseError::MultipleFieldDecls {
                 ident: id.ident(),
                 // unwrap(): the identifier is in both sets since it's in the intersection, and
                 // positions are defined for freshly parsed identifiers.
@@ -130,11 +161,23 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// A field definition or an `include` declaration.
     fn field_decl(&mut self) -> PResult<FieldDecl<'ast>> {
+        // test_err recover_incomplete_dict_type
+        // x | { _ }
+
+        // `{ _ : <type> }` and `{ _ | <type> }` are dictionary types (see `Parser::type_atom`). A
+        // record starting with `_` is an incomplete dictionary type.
+        if self.peek() == K::Underscore {
+            self.bump();
+            self.expecting(TokenSet::new(&[K::Colon, K::Pipe]));
+            return Err(self.unexpected());
+        }
+
         if self.at(K::Include) {
             match self.nth(1) {
                 K::LBracket => {
                     self.bump();
                     self.bump();
+                    self.open(K::RBracket);
                     let mut list = Vec::new();
 
                     while !self.at(K::RBracket) {
@@ -149,7 +192,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                         }
                     }
 
-                    self.expect(K::RBracket)?;
+                    self.close(K::RBracket);
                     return Ok(FieldDecl::IncludeList(list));
                 }
                 next if EXTENDED_IDENT.contains(next) => {
@@ -172,7 +215,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         // away: the record might be a record type.
         let metadata = self.field_annot(false)?.unwrap_or_default();
         let value = if self.eat(K::Equals) {
-            Some(self.term()?)
+            Some(self.term())
         } else {
             None
         };

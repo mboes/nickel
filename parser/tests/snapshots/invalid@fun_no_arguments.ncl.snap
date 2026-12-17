@@ -6,13 +6,27 @@ input_file: parser/resources/invalid/fun_no_arguments.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: ParseError(
+        UnexpectedToken(
+            4..6,
+            [
+                "pattern"
+            ]
+        )
+    ),
+    pos: Original(
+        0..8
+    )
+}
 
 ## Errors
 
 UnexpectedToken(
     4..6,
-    []
+    [
+        "pattern"
+    ]
 )
   |
 1 | fun => 1

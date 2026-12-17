@@ -6,13 +6,73 @@ input_file: parser/resources/invalid/let_missing_value.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: Let {
+        bindings: [
+            LetBinding {
+                pattern: Pattern {
+                    data: Any(
+                        LocIdent {
+                            ident: `x`,
+                            pos: Original(
+                                4..5
+                            )
+                        }
+                    ),
+                    alias: None,
+                    pos: Original(
+                        4..5
+                    )
+                },
+                metadata: LetMetadata {
+                    doc: None,
+                    annotation: Annotation {
+                        typ: None,
+                        contracts: []
+                    }
+                },
+                value: Ast {
+                    node: ParseError(
+                        UnexpectedToken(
+                            8..10,
+                            [
+                                "expression"
+                            ]
+                        )
+                    ),
+                    pos: Original(
+                        8..8
+                    )
+                }
+            }
+        ],
+        body: Ast {
+            node: Var(
+                LocIdent {
+                    ident: `x`,
+                    pos: Original(
+                        11..12
+                    )
+                }
+            ),
+            pos: Original(
+                11..12
+            )
+        },
+        rec: false
+    },
+    pos: Original(
+        0..12
+    )
+}
 
 ## Errors
 
 UnexpectedToken(
     8..10,
-    []
+    [
+        "expression"
+    ]
 )
   |
 1 | let x = in x

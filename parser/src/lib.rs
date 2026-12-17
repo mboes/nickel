@@ -35,6 +35,11 @@ pub mod grammar {
         CliFieldAssignmentParser, ExtendedTermParser, FixedTypeParser, StaticFieldPathParser,
         TermParser,
     };
+
+    /// Whether the parsers are the recursive descent ones. They recover from errors differently
+    /// from the LALRPOP-generated ones, which tests of error recovery need to know until the
+    /// LALRPOP-generated parsers are removed.
+    pub const IS_RECURSIVE_DESCENT: bool = cfg!(feature = "rd-parser");
 }
 
 pub mod ast;

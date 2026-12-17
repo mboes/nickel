@@ -14,6 +14,34 @@
 //! - `pattern` parses patterns;
 //! - `strings` parses strings, static strings and enum tags.
 //!
+//! # Error recovery
+//!
+//! The parser never gives up on a term: it reports errors and produces an AST in which the parts
+//! that couldn't be parsed are [crate::ast::Node::ParseError] nodes. The language server relies
+//! on this to analyze incomplete programs.
+//!
+//! Internally, parsing functions return a `PResult`. An error propagates (with `?`) up to the
+//! nearest *recovery point*: a term (`Parser::term`), a parenthesized term, a record field, a
+//! match branch or a row of an enum type. The recovery point records the error, skips the rest of
+//! the broken construct (see `Parser::synchronize`) and puts an error node in its place (or drops
+//! the construct, for match branches and enum rows). The error node spans what was consumed,
+//! which is what the language server expects (for example, it completes `foo.bar.` by reparsing
+//! the error node).
+//!
+//! Errors found after a construct has been parsed successfully, such as an invalid contract or a
+//! duplicate field, don't need any skipping: they are reported, and the construct is replaced by
+//! an error node (or kept, when it's still meaningful, as for duplicate fields in a pattern).
+//!
+//! Missing keywords and closing delimiters (`in`, `then`, `=>`, `)`, ...) are reported but
+//! don't fail: the parser continues as if they were present. The parser keeps a stack of the
+//! terminators that the enclosing constructs are waiting for (closing delimiters, and keywords
+//! such as the `in` of a let-binding), so that skipping stops at a terminator of an enclosing
+//! construct, but skips stray ones.
+//!
+//! Only the first error at a given position is reported: when a token is unexpected, all the
+//! constructs that end there tend to complain. After a lexical error, the lexer stops, and no
+//! further error is reported.
+//!
 //! # Positions
 //!
 //! The LALRPOP grammar attaches positions in very specific places (mostly when a sub-expression
@@ -70,6 +98,18 @@ pub(crate) struct Parser<'input, 'ast, 'a> {
     prev_end: usize,
     /// The counter used to give unique identifiers to type wildcards `_`.
     next_wildcard_id: usize,
+    /// The errors reported so far.
+    errors: Vec<ParseError>,
+    /// The position of the current token when the last syntax error was reported. Used to report
+    /// only one error per position.
+    last_error_at: Option<usize>,
+    /// The kinds of tokens that were tested at the current position, which is what the parser
+    /// would have accepted. Reset when a token is consumed.
+    expected: TokenSet,
+    /// The terminators that the enclosing constructs are waiting for, innermost last: the
+    /// closing delimiters of delimited constructs (records, arrays, ...), and keywords such as
+    /// the `in` of a let-binding.
+    delims: Vec<TokenKind>,
 }
 
 impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
@@ -82,6 +122,10 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             lexer_done: false,
             prev_end: 0,
             next_wildcard_id: 0,
+            errors: Vec::new(),
+            last_error_at: None,
+            expected: TokenSet::default(),
+            delims: Vec::new(),
         }
     }
 
@@ -100,12 +144,15 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
                     end,
                     token: Ok(token),
                 }),
+                // We don't try to lex past an error: the lexer's state (string or normal mode,
+                // brace counting) may be inconsistent.
                 Some(Err(error)) => {
                     self.lexer_done = true;
+                    let start = lexical_error_offset(&error).max(self.prev_end);
                     self.lookahead.push_back(Lexeme {
                         kind: TokenKind::LexError,
-                        start: self.prev_end,
-                        end: self.prev_end,
+                        start,
+                        end: start,
                         token: Err(error),
                     });
                 }
@@ -127,13 +174,25 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.nth(0)
     }
 
+    /// Whether the current token is of the given kind. Records the kind as expected at the
+    /// current position, for error messages: use [Self::peek] for checks that aren't about what
+    /// the grammar accepts here.
     fn at(&mut self, kind: TokenKind) -> bool {
+        self.expected.insert(kind);
         self.peek() == kind
     }
 
+    /// Whether the current token is in the given set. Records the set as expected (see
+    /// [Self::at]).
     fn at_any(&mut self, set: TokenSet) -> bool {
+        self.expected = self.expected.union(set);
         let kind = self.peek();
         set.contains(kind)
+    }
+
+    /// Record a set of token kinds as expected at the current position, for error messages.
+    fn expecting(&mut self, set: TokenSet) {
+        self.expected = self.expected.union(set);
     }
 
     /// The start offset of the current token. At the end of the input, the end of the last
@@ -158,6 +217,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             .pop_front()
             .expect("bump() called at the end of the input");
         self.prev_end = lexeme.end;
+        self.expected = TokenSet::default();
         lexeme.token.expect("bump() called on a lexical error")
     }
 
@@ -180,20 +240,203 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         }
     }
 
+    /// Consume the current token if it is of the given kind. Otherwise, report an error and
+    /// continue as if the token was there. Returns whether the token was present.
+    fn expect_or_insert(&mut self, kind: TokenKind) -> bool {
+        if self.eat(kind) {
+            true
+        } else {
+            let error = self.unexpected();
+            self.report(error);
+            false
+        }
+    }
+
     /// The error for an unexpected current token.
     fn unexpected(&mut self) -> ParseError {
         self.fill(0);
 
+        let expected = describe_expected(self.expected);
+
         match self.lookahead.front() {
-            None => ParseError::UnexpectedEOF(self.file_id, Vec::new()),
+            None => ParseError::UnexpectedEOF(self.file_id, expected),
             Some(Lexeme {
                 token: Err(error), ..
             }) => ParseError::from_lexical(error.clone(), self.file_id),
             Some(lexeme) => ParseError::UnexpectedToken(
                 mk_span(self.file_id, lexeme.start, lexeme.end),
-                Vec::new(),
+                expected,
             ),
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Error recovery
+    // ---------------------------------------------------------------------------------------
+
+    /// Report an error found at the current position. The error is dropped if an error has
+    /// already been reported at this position.
+    fn report(&mut self, error: ParseError) {
+        let at = self.start();
+
+        // The lexer stops at a lexical error, so all the errors reported after a lexical error
+        // are at the same position, and are dropped.
+        if self.last_error_at == Some(at) {
+            return;
+        }
+
+        self.last_error_at = Some(at);
+        self.errors.push(error);
+    }
+
+    /// Report an error found after parsing a construct successfully, such as an invalid
+    /// contract or a duplicate field. Contrary to syntax errors, these errors are always
+    /// reported.
+    fn report_semantic(&mut self, error: ParseError) {
+        self.errors.push(error);
+    }
+
+    /// Report a semantic error (see [Self::report_semantic]) and return an error node with the
+    /// given position, to stand for the invalid construct.
+    fn semantic_error(&mut self, error: ParseError, pos: TermPos) -> Ast<'ast> {
+        self.report_semantic(error.clone());
+        self.alloc.parse_error(error).spanned(pos)
+    }
+
+    /// Enter a construct terminated by `closing`: a delimited construct, whose opening delimiter
+    /// has just been consumed, or a part of a construct ending with a keyword (such as the
+    /// bindings of a `let`, which end with `in`).
+    fn open(&mut self, closing: TokenKind) {
+        self.delims.push(closing);
+    }
+
+    /// Leave a construct entered with [Self::open] by consuming its terminator. If it's missing,
+    /// report an error and continue as if it was there.
+    fn close(&mut self, closing: TokenKind) {
+        debug_assert_eq!(self.delims.last(), Some(&closing));
+        self.delims.pop();
+        self.expect_or_insert(closing);
+    }
+
+    // test_err recover_list_separator
+    // [1, 2 ; 3, 4]
+
+    /// After an element of a delimited list, consume the separator `sep` and return `true` if
+    /// the list continues. Return `false` at one of the tokens `ends` that end the list. On any
+    /// other token, report an error and skip to the next separator (or the end of the list).
+    fn list_separator(&mut self, sep: TokenKind, ends: TokenSet) -> bool {
+        if self.eat(sep) {
+            return true;
+        }
+
+        if self.at_any(ends) {
+            return false;
+        }
+
+        let error = self.unexpected();
+        self.report(error);
+        self.synchronize();
+        self.eat(sep)
+    }
+
+    // test_err recover_stray_closing_delimiter
+    // { a = 1 ), b = 2 }
+
+    // test_err recover_skip_delimited
+    // [f (1 + ) [2, 3], 4]
+
+    // test_err recover_lexical_error
+    // { a = "\q", b = 1 }
+
+    /// Skip tokens after an error, until a token that may continue an enclosing construct: a
+    /// comma, a terminator that an enclosing construct is waiting for (see [Self::open]), a
+    /// semicolon in a record or an enum type, or the end of the input. Delimited constructs are
+    /// skipped as a whole, and stray terminators are skipped.
+    fn synchronize(&mut self) {
+        const OPENING: TokenSet = TokenSet::new(&[
+            TokenKind::LParen,
+            TokenKind::LBracket,
+            TokenKind::LBrace,
+            TokenKind::EnumOpen,
+            TokenKind::StrInterpolation,
+            TokenKind::MultiStrInterpolation,
+        ]);
+        const CLOSING: TokenSet = TokenSet::new(&[
+            TokenKind::RParen,
+            TokenKind::RBracket,
+            TokenKind::RBrace,
+            TokenKind::EnumClose,
+        ]);
+        const KEYWORDS: TokenSet = TokenSet::new(&[
+            TokenKind::In,
+            TokenKind::Then,
+            TokenKind::Else,
+            TokenKind::DoubleArrow,
+        ]);
+
+        // The closing delimiters of the constructs opened while skipping.
+        let mut skipped_delims = Vec::new();
+
+        loop {
+            let kind = self.peek();
+
+            match kind {
+                TokenKind::Eof | TokenKind::LexError => return,
+                _ if OPENING.contains(kind) => skipped_delims.push(match kind {
+                    TokenKind::LParen => TokenKind::RParen,
+                    TokenKind::LBracket => TokenKind::RBracket,
+                    TokenKind::EnumOpen => TokenKind::EnumClose,
+                    // `{`, `%{` and `m%{` are closed by `}`.
+                    _ => TokenKind::RBrace,
+                }),
+                _ if CLOSING.contains(kind) => {
+                    if let Some(pos) = skipped_delims.iter().rposition(|delim| *delim == kind) {
+                        skipped_delims.truncate(pos);
+                    } else if self.delims.contains(&kind) {
+                        return;
+                    }
+                    // Otherwise, it's a stray closing delimiter.
+                }
+                TokenKind::Comma if skipped_delims.is_empty() => return,
+                TokenKind::Semicolon
+                    if skipped_delims.is_empty()
+                        && matches!(
+                            self.delims.last(),
+                            Some(TokenKind::RBrace | TokenKind::EnumClose)
+                        ) =>
+                {
+                    return;
+                }
+                _ if KEYWORDS.contains(kind)
+                    && skipped_delims.is_empty()
+                    && self.delims.contains(&kind) =>
+                {
+                    return;
+                }
+                _ => (),
+            }
+
+            self.bump();
+        }
+    }
+
+    /// Recover from an error at a recovery point: report the error, skip the rest of the broken
+    /// construct and return an error node spanning from `start` to the last skipped token (or an
+    /// empty span at the current position if nothing was consumed). `depth` is the depth of the
+    /// delimiter stack at the recovery point.
+    fn recover(&mut self, error: ParseError, start: usize, depth: usize) -> Ast<'ast> {
+        self.delims.truncate(depth);
+        self.report(error.clone());
+        self.synchronize();
+
+        let pos = if self.prev_end > start {
+            self.pos_from(start)
+        } else {
+            let at = self.start();
+            mk_pos(self.file_id, at, at)
+        };
+
+        self.alloc.parse_error(error).spanned(pos)
     }
 
     // ---------------------------------------------------------------------------------------
@@ -227,9 +470,16 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         }
     }
 
+    /// A term, which never fails: the remaining input after the term (if any) is reported as an
+    /// error and ignored.
     fn parse_term(&mut self) -> PResult<Ast<'ast>> {
-        let term = self.term()?;
-        self.expect_eof()?;
+        let term = self.term();
+
+        if !self.at(TokenKind::Eof) {
+            let error = self.unexpected();
+            self.report(error);
+        }
+
         Ok(term)
     }
 
@@ -255,7 +505,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         let path = self.static_field_path()?;
         self.expect(TokenKind::Equals)?;
         let start = self.start();
-        let value = self.term()?;
+        let value = self.term();
         let span = self.span_from(start);
         self.expect_eof()?;
 
@@ -285,7 +535,8 @@ macro_rules! entry_point {
             ) -> Result<($output, ParseErrors), ParseError> {
                 let mut lexer = lexer;
                 let mut parser = Parser::new(alloc, file_id, &mut lexer);
-                parser.$method().map(|value| (value, ParseErrors::default()))
+                let value = parser.$method()?;
+                Ok((value, ParseErrors::new(parser.errors)))
             }
 
             fn parse_strict<'input>(
@@ -335,3 +586,76 @@ entry_point!(
     (Vec<LocIdent>, Ast<'ast>, RawSpan),
     parse_cli_field_assignment
 );
+
+/// The position of a lexical error.
+fn lexical_error_offset(error: &LexicalError) -> usize {
+    match error {
+        LexicalError::UnmatchedCloseBrace(offset)
+        | LexicalError::InvalidEscapeSequence(offset)
+        | LexicalError::InvalidAsciiEscapeCode(offset) => *offset,
+        LexicalError::InvalidUnicodeEscapeCode(range) | LexicalError::Generic(range) => range.start,
+        LexicalError::StringDelimiterMismatch {
+            closing_delimiter, ..
+        } => closing_delimiter.start,
+    }
+}
+
+/// Describe a set of expected tokens for an error message, as a list of tokens and categories
+/// (such as `expression`).
+fn describe_expected(mut set: TokenSet) -> Vec<String> {
+    use expr::{ATOM_START, BINARY_OPERATORS, EXTENDED_IDENT, IDENT, STRING_START, TERM_START};
+    use pattern::PATTERN_START;
+
+    /// Tokens that continue an expression: application arguments, operators, field accesses and
+    /// annotations.
+    const CONTINUATION: TokenSet = ATOM_START.union(BINARY_OPERATORS).union(TokenSet::new(&[
+        TokenKind::Dot,
+        TokenKind::Pipe,
+        TokenKind::Colon,
+    ]));
+
+    let mut result = Vec::new();
+
+    if set.contains_all(TERM_START) {
+        result.push("expression");
+        set = set.difference(TERM_START);
+    } else if set.contains_all(ATOM_START) {
+        // We are right after an expression, which could have been continued in many ways. If
+        // something else was expected, such as a closing delimiter or a keyword, it's more
+        // informative.
+        let rest = set.difference(CONTINUATION);
+
+        if rest.is_empty() {
+            result.push("expression");
+        }
+
+        set = rest;
+    }
+
+    if set.contains_all(PATTERN_START) {
+        result.push("pattern");
+        set = set.difference(PATTERN_START);
+    }
+
+    // `or`, `as` and `include` are identifiers for users. Metadata keywords are also valid
+    // identifiers in some places, but they are an unlikely suggestion.
+    if set.contains_all(IDENT) {
+        result.push("identifier");
+        set = set.difference(EXTENDED_IDENT);
+    }
+
+    if set.contains_all(STRING_START) {
+        result.push("string");
+        set = set.difference(STRING_START);
+    }
+
+    for kind in set.iter() {
+        let description = kind.description();
+
+        if !result.contains(&description) {
+            result.push(description);
+        }
+    }
+
+    result.into_iter().map(String::from).collect()
+}

@@ -1,6 +1,10 @@
 //! Types: `forall`, type atoms (builtin types, enum types, dictionaries and wildcards).
 
-use super::{PResult, Parser, expr::ATOM_START, tokens::TokenKind as K};
+use super::{
+    PResult, Parser,
+    expr::ATOM_START,
+    tokens::{TokenKind as K, TokenSet},
+};
 
 use crate::{
     ast::typ::{EnumRow, EnumRows, Type, TypeUnr},
@@ -22,7 +26,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             })
         } else {
             let ut = self.infix_expr()?;
-            self.to_type(ut, start)
+            Ok(self.type_from(ut, start))
         }
     }
 
@@ -30,7 +34,16 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     pub(super) fn fixed_type(&mut self) -> PResult<Type<'ast>> {
         let start = self.start();
         let typ = self.typ()?;
-        typ.fix_type_vars(self.alloc, self.span_from(start))
+        let span = self.span_from(start);
+
+        // On error, we report the error and keep the type as it is.
+        Ok(typ
+            .clone()
+            .fix_type_vars(self.alloc, span)
+            .unwrap_or_else(|error| {
+                self.report_semantic(error);
+                typ
+            }))
     }
 
     /// `forall <ident>+ . <type>`.
@@ -76,11 +89,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             K::EnumOpen => return self.enum_type(),
             K::LBrace => {
                 self.bump();
+                self.open(K::RBrace);
                 self.expect(K::Underscore)?;
 
                 if self.eat(K::Colon) {
                     let type_fields = self.typ()?;
-                    self.expect(K::RBrace)?;
+                    self.close(K::RBrace);
 
                     return Ok(TypeF::Dict {
                         type_fields: self.alloc.alloc(type_fields),
@@ -94,7 +108,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 // capturing type variables that could be in scope: for example, we want
                 // `forall a. {_ | a}` to fail (see https://github.com/tweag/nickel/issues/1228).
                 let type_fields = self.fixed_type()?;
-                self.expect(K::RBrace)?;
+                self.close(K::RBrace);
 
                 return Ok(TypeF::Dict {
                     type_fields: self.alloc.alloc(type_fields),
@@ -113,24 +127,42 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(typ)
     }
 
+    /// `<tag> [<atom>]`, a row of an enum type.
+    fn enum_row(&mut self) -> PResult<EnumRow<'ast>> {
+        let id = self.enum_tag()?;
+        let typ = if self.at_any(ATOM_START) {
+            let start = self.start();
+            let atom = self.atom()?;
+            Some(self.alloc.alloc(self.type_from(atom, start)) as &_)
+        } else {
+            None
+        };
+
+        Ok(EnumRow { id, typ })
+    }
+
+    // test_err recover_enum_type
+    // x : [| 'a, 1, 'b |]
+
     /// `[| <tag> [<atom>], ... [; <tail>] |]`.
     fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.expect(K::EnumOpen)?;
+        self.open(K::EnumClose);
         let mut rows = Vec::new();
 
         while !self.at(K::EnumClose) && !self.at(K::Semicolon) {
-            let id = self.enum_tag()?;
-            let typ = if self.at_any(ATOM_START) {
-                let start = self.start();
-                let atom = self.atom()?;
-                Some(self.alloc.alloc(self.to_type(atom, start)?) as &_)
-            } else {
-                None
-            };
+            // A row is a recovery point: a broken row is dropped.
+            let start = self.start();
+            let depth = self.delims.len();
 
-            rows.push(EnumRow { id, typ });
+            match self.enum_row() {
+                Ok(row) => rows.push(row),
+                Err(error) => {
+                    self.recover(error, start, depth);
+                }
+            }
 
-            if !self.eat(K::Comma) {
+            if !self.list_separator(K::Comma, TokenSet::new(&[K::EnumClose, K::Semicolon])) {
                 break;
             }
         }
@@ -141,7 +173,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             None
         };
 
-        self.expect(K::EnumClose)?;
+        self.close(K::EnumClose);
 
         let rows = rows.into_iter().rev().fold(
             match tail {

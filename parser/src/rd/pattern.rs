@@ -62,7 +62,7 @@ impl Ctx {
 }
 
 /// Tokens that start a pattern.
-const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
+pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
     K::LBrace,
     K::LBracket,
     K::LParen,
@@ -228,15 +228,19 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             K::RawEnumTag | K::StrEnumTagBegin => return self.enum_element(ctx),
             K::LParen => {
                 self.bump();
+                self.open(K::RParen);
                 // Only or-patterns and enum variants written without parentheses are allowed inside
                 // parentheses.
                 let (data, true) = self.pattern_data(Ctx::Parens)? else {
                     return Err(self.unexpected());
                 };
-                self.expect(K::RParen)?;
+                self.close(K::RParen);
                 data
             }
-            _ => return Err(self.unexpected()),
+            _ => {
+                self.expecting(PATTERN_START);
+                return Err(self.unexpected());
+            }
         };
 
         Ok(Element::Data {
@@ -342,6 +346,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn record_pattern(&mut self) -> PResult<RecordPattern<'ast>> {
         let start = self.start();
         self.expect(K::LBrace)?;
+        self.open(K::RBrace);
 
         let mut patterns = Vec::new();
         let mut tail = TailPattern::Empty;
@@ -359,7 +364,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             }
         }
 
-        self.expect(K::RBrace)?;
+        self.close(K::RBrace);
 
         let pattern = RecordPattern {
             patterns: self.alloc.alloc_many(patterns),
@@ -367,7 +372,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             pos: self.pos_from(start),
         };
 
-        pattern.check_dup()?;
+        if let Err(error) = pattern.check_dup() {
+            self.report_semantic(error);
+        }
         Ok(pattern)
     }
 
@@ -390,7 +397,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let matched_id = self.ident()?;
         let annotation = self.annot()?.unwrap_or_default();
         let default: Option<Ast<'ast>> = if self.eat(K::QuestionMark) {
-            Some(self.term()?)
+            Some(self.term())
         } else {
             None
         };
@@ -418,6 +425,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
         let start = self.start();
         self.expect(K::LBracket)?;
+        self.open(K::RBracket);
 
         let mut patterns = Vec::new();
         let mut tail = TailPattern::Empty;
@@ -435,7 +443,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             }
         }
 
-        self.expect(K::RBracket)?;
+        self.close(K::RBracket);
 
         Ok(ArrayPattern {
             patterns: self.alloc.alloc_many(patterns),

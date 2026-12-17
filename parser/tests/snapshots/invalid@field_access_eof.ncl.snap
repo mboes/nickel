@@ -6,7 +6,22 @@ input_file: parser/resources/invalid/field_access_eof.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: ParseError(
+        UnexpectedEOF(
+            FileId(
+                0
+            ),
+            [
+                "identifier",
+                "string"
+            ]
+        )
+    ),
+    pos: Original(
+        75..79
+    )
+}
 
 ## Errors
 
@@ -14,7 +29,10 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    []
+    [
+        "identifier",
+        "string"
+    ]
 )
   |
 3 | 

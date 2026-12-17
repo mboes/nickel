@@ -6,7 +6,32 @@ input_file: parser/resources/invalid/paren_unclosed.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: PrimOpApp {
+        op: Plus,
+        args: [
+            Ast {
+                node: Number(
+                    1
+                ),
+                pos: Original(
+                    1..2
+                )
+            },
+            Ast {
+                node: Number(
+                    2
+                ),
+                pos: Original(
+                    5..6
+                )
+            }
+        ]
+    },
+    pos: Original(
+        0..6
+    )
+}
 
 ## Errors
 
@@ -14,7 +39,9 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    []
+    [
+        "`)`"
+    ]
 )
   |
 2 | 

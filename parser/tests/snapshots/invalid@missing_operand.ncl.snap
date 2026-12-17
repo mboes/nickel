@@ -6,7 +6,21 @@ input_file: parser/resources/invalid/missing_operand.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: ParseError(
+        UnexpectedEOF(
+            FileId(
+                0
+            ),
+            [
+                "expression"
+            ]
+        )
+    ),
+    pos: Original(
+        0..3
+    )
+}
 
 ## Errors
 
@@ -14,7 +28,9 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    []
+    [
+        "expression"
+    ]
 )
   |
 2 | 

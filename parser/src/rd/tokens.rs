@@ -238,6 +238,104 @@ impl TokenKind {
     }
 }
 
+impl TokenKind {
+    /// A short description of the token kind, for error messages: a quoted token, or a phrase
+    /// such as `identifier`.
+    pub(crate) fn description(self) -> &'static str {
+        use TokenKind as K;
+
+        match self {
+            K::Identifier => "identifier",
+            K::Or => "`or`",
+            K::As => "`as`",
+            K::Include => "`include`",
+            K::NumLiteral => "number literal",
+            K::RawEnumTag | K::StrEnumTagBegin => "enum tag",
+            K::Dyn => "`Dyn`",
+            K::NumberType => "`Number`",
+            K::BoolType => "`Bool`",
+            K::StringType => "`String`",
+            K::ArrayType => "`Array`",
+            K::If => "`if`",
+            K::Then => "`then`",
+            K::Else => "`else`",
+            K::Forall => "`forall`",
+            K::In => "`in`",
+            K::Let => "`let`",
+            K::Rec => "`rec`",
+            K::Match => "`match`",
+            K::Null => "`null`",
+            K::True => "`true`",
+            K::False => "`false`",
+            K::Fun => "`fun`",
+            K::Import => "`import`",
+            K::Default => "`default`",
+            K::Doc => "`doc`",
+            K::Optional => "`optional`",
+            K::Priority => "`priority`",
+            K::Force => "`force`",
+            K::NotExported => "`not_exported`",
+            K::QuestionMark => "`?`",
+            K::Comma => "`,`",
+            K::Semicolon => "`;`",
+            K::Colon => "`:`",
+            K::Dollar => "`$`",
+            K::Equals => "`=`",
+            K::NotEquals => "`!=`",
+            K::Ampersand => "`&`",
+            K::Dot => "`.`",
+            K::Plus => "`+`",
+            K::Minus => "`-`",
+            K::Times => "`*`",
+            K::Div => "`/`",
+            K::Percent => "`%`",
+            K::DoublePlus => "`++`",
+            K::DoubleEq => "`==`",
+            K::At => "`@`",
+            K::DoubleAnd => "`&&`",
+            K::DoublePipe => "`||`",
+            K::Bang => "`!`",
+            K::Ellipsis => "`..`",
+            K::Pipe => "`|`",
+            K::RightPipe => "`|>`",
+            K::SimpleArrow => "`->`",
+            K::DoubleArrow => "`=>`",
+            K::Underscore => "`_`",
+            K::LBrace => "`{`",
+            K::RBrace => "`}`",
+            K::LBracket => "`[`",
+            K::RBracket => "`]`",
+            K::LParen => "`(`",
+            K::RParen => "`)`",
+            K::LessThan => "`<`",
+            K::LessOrEq => "`<=`",
+            K::GreaterThan => "`>`",
+            K::GreaterOrEq => "`>=`",
+            K::EnumOpen => "`[|`",
+            K::EnumClose => "`|]`",
+            K::PrimOp => "primitive operator",
+            K::DoubleQuote => "`\"`",
+            K::MultiStringStart => "`m%\"`",
+            K::SymbolicStringStart => "symbolic string",
+            K::StrLiteral | K::MultiStrLiteral | K::StrEscapedChar => "string content",
+            K::StrInterpolation | K::MultiStrInterpolation => "`%{`",
+            K::MultiStrEnd => "`\"%`",
+            K::Unexpected => "unexpected token",
+            K::LexError => "invalid token",
+            K::Eof => "end of input",
+        }
+    }
+
+    /// All the token kinds, in declaration order.
+    fn all() -> impl Iterator<Item = TokenKind> {
+        (0..=TokenKind::Eof as u8).map(|idx| {
+            // SAFETY: `TokenKind` is `repr(u8)` with implicit discriminants, which are
+            // contiguous from `0` to `TokenKind::Eof`.
+            unsafe { std::mem::transmute::<u8, TokenKind>(idx) }
+        })
+    }
+}
+
 /// A set of [TokenKind]s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) struct TokenSet(u128);
@@ -266,6 +364,28 @@ impl TokenSet {
 
     pub(crate) const fn contains(self, kind: TokenKind) -> bool {
         self.0 & (1 << (kind as u8)) != 0
+    }
+
+    pub(crate) const fn difference(self, other: TokenSet) -> TokenSet {
+        TokenSet(self.0 & !other.0)
+    }
+
+    /// Whether all the kinds of `other` are in this set.
+    pub(crate) const fn contains_all(self, other: TokenSet) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub(crate) const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub(crate) fn insert(&mut self, kind: TokenKind) {
+        self.0 |= 1 << (kind as u8);
+    }
+
+    /// The token kinds of the set, in declaration order.
+    pub(crate) fn iter(self) -> impl Iterator<Item = TokenKind> {
+        TokenKind::all().filter(move |kind| self.contains(*kind))
     }
 }
 

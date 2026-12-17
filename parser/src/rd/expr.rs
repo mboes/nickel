@@ -19,6 +19,7 @@ use crate::{
     error::ParseError,
     identifier::LocIdent,
     lexer::{NormalToken, Token},
+    position::TermPos,
     primop_app,
     typ::TypeF,
     uniterm::{UniTerm, UniTermNode},
@@ -52,6 +53,42 @@ pub(super) const ATOM_START: TokenSet = TokenSet::new(&[
     K::StringType,
     K::EnumOpen,
     K::Underscore,
+]);
+
+/// Tokens that can start a term.
+pub(super) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
+    K::Minus,
+    K::Bang,
+    K::Let,
+    K::Fun,
+    K::If,
+    K::Import,
+    K::Forall,
+    K::Match,
+    K::PrimOp,
+    K::ArrayType,
+]));
+
+/// Binary operators.
+pub(super) const BINARY_OPERATORS: TokenSet = TokenSet::new(&[
+    K::DoublePlus,
+    K::At,
+    K::Times,
+    K::Div,
+    K::Percent,
+    K::Plus,
+    K::Minus,
+    K::Ampersand,
+    K::RightPipe,
+    K::LessThan,
+    K::LessOrEq,
+    K::GreaterThan,
+    K::GreaterOrEq,
+    K::DoubleEq,
+    K::NotEquals,
+    K::DoubleAnd,
+    K::DoublePipe,
+    K::SimpleArrow,
 ]);
 
 /// Tokens that are identifiers (including contextual keywords).
@@ -159,42 +196,82 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// Convert a uniterm that started at `start` to a term, after setting its position to span
     /// from `start` to the last consumed token (`AsTerm` in the LALRPOP grammar).
-    pub(super) fn to_term(&self, ut: UniTerm<'ast>, start: usize) -> PResult<Ast<'ast>> {
-        Ast::try_convert(self.alloc, ut.with_pos(self.pos_from(start)))
+    ///
+    /// If the conversion fails, the error is reported and the term is an error node.
+    pub(super) fn term_from(&mut self, ut: UniTerm<'ast>, start: usize) -> Ast<'ast> {
+        let pos = self.pos_from(start);
+        self.convert_term(ut.with_pos(pos), pos)
     }
 
-    /// Same as [Self::to_term], but convert to a type (`AsType` in the LALRPOP grammar).
-    pub(super) fn to_type(&self, ut: UniTerm<'ast>, start: usize) -> PResult<Type<'ast>> {
-        Type::try_convert(self.alloc, ut.with_pos(self.pos_from(start)))
+    // test_err recover_invalid_contract
+    // { a = 1 | 2, b = 3 }
+
+    /// Convert a uniterm whose position is `pos` to a term. If the conversion fails, the error is
+    /// reported and the term is an error node.
+    fn convert_term(&mut self, ut: UniTerm<'ast>, pos: TermPos) -> Ast<'ast> {
+        Ast::try_convert(self.alloc, ut).unwrap_or_else(|error| self.semantic_error(error, pos))
+    }
+
+    /// Same as [Self::term_from], but convert to a type (`AsType` in the LALRPOP grammar).
+    ///
+    /// If the conversion fails, the error is reported and the type is a contract whose term is an
+    /// error node.
+    pub(super) fn type_from(&mut self, ut: UniTerm<'ast>, start: usize) -> Type<'ast> {
+        let pos = self.pos_from(start);
+
+        Type::try_convert(self.alloc, ut.with_pos(pos)).unwrap_or_else(|error| {
+            let error = self.semantic_error(error, pos);
+
+            Type {
+                typ: TypeF::Contract(self.alloc.alloc(error)),
+                pos,
+            }
+        })
     }
 
     // ---------------------------------------------------------------------------------------
     // Terms
     // ---------------------------------------------------------------------------------------
 
+    // test_err recover_let_missing_body
+    // let x = 1 in
+
+    // test_err recover_incomplete_field_access
+    // let r = { a = 1 } in r.
+
     /// A term: any expression, including annotated expressions, let-bindings, functions, etc.
-    pub(super) fn term(&mut self) -> PResult<Ast<'ast>> {
+    ///
+    /// This is a recovery point: on error, the term is replaced by an error node.
+    pub(super) fn term(&mut self) -> Ast<'ast> {
         let start = self.start();
-        let ut = self.uniterm()?;
-        self.to_term(ut, start)
+        let depth = self.delims.len();
+
+        match self.uniterm() {
+            Ok(ut) => self.term_from(ut, start),
+            Err(error) => self.recover(error, start, depth),
+        }
     }
 
     /// A term or a top-level let-binding (`let x = 1` without `in`), for the REPL.
     pub(super) fn extended_term(&mut self) -> PResult<ExtendedTerm<Ast<'ast>>> {
         let start = self.start();
+        let depth = self.delims.len();
 
-        let ut = if self.at(K::Let) {
-            match self.let_expr(true)? {
-                LetOrToplevel::Let(ut) => ut,
-                LetOrToplevel::Toplevel(id, value) => {
-                    return Ok(ExtendedTerm::ToplevelLet(id, value));
-                }
-            }
+        let ut = if self.peek() == K::Let {
+            self.let_expr(true)
         } else {
-            self.uniterm()?
+            self.uniterm().map(LetOrToplevel::Let)
         };
 
-        Ok(ExtendedTerm::Term(self.to_term(ut, start)?))
+        let term = match ut {
+            Ok(LetOrToplevel::Toplevel(id, value)) => {
+                return Ok(ExtendedTerm::ToplevelLet(id, value));
+            }
+            Ok(LetOrToplevel::Let(ut)) => self.term_from(ut, start),
+            Err(error) => self.recover(error, start, depth),
+        };
+
+        Ok(ExtendedTerm::Term(term))
     }
 
     /// The root of the grammar: a term that hasn't been converted to a term or a type yet.
@@ -220,7 +297,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 let expr = self.infix_expr()?;
 
                 if self.at_any(TokenSet::new(&[K::Pipe, K::Colon])) {
-                    let expr = self.to_term(expr, start)?;
+                    let expr = self.term_from(expr, start);
                     // unwrap(): we've just checked that the annotation is not empty.
                     let annot = self.annot()?.unwrap();
                     Ok(UniTerm::from(annot.attach_to_ast(self.alloc, expr)))
@@ -235,6 +312,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// without `in` at the end of the input, as in the REPL.
     fn let_expr(&mut self, allow_toplevel: bool) -> PResult<LetOrToplevel<'ast>> {
         self.expect(K::Let)?;
+        self.open(K::In);
         let rec = self.eat(K::Rec);
         let mut bindings = Vec::new();
         let mut has_comma = false;
@@ -258,7 +336,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         if allow_toplevel
             && !rec
             && !has_comma
-            && self.at(K::Eof)
+            && self.peek() == K::Eof
             && let [
                 LetBinding {
                     pattern:
@@ -274,6 +352,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             let id = *id;
             // unwrap(): we've just matched on a slice of length one.
             let binding = bindings.pop().unwrap();
+            self.delims.pop();
             // The documentation of the binding is dropped.
             let value = binding
                 .metadata
@@ -283,20 +362,21 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             return Ok(LetOrToplevel::Toplevel(id, value));
         }
 
-        self.expect(K::In)?;
-        let body = self.term()?;
+        self.close(K::In);
+        let body = self.term();
 
-        Ok(LetOrToplevel::Let(UniTerm::from(mk_let(
-            self.alloc, rec, bindings, body,
-        )?)))
+        let node = mk_let(self.alloc, rec, bindings, body)
+            .unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node);
+
+        Ok(LetOrToplevel::Let(UniTerm::from(node)))
     }
 
     /// `<pattern> [<annotations>] = <term>`.
     fn let_binding(&mut self) -> PResult<LetBinding<'ast>> {
         let pattern = self.pattern()?;
         let metadata = self.let_annot()?.unwrap_or_default();
-        self.expect(K::Equals)?;
-        let value = self.term()?;
+        self.expect_or_insert(K::Equals);
+        let value = self.term();
 
         Ok(LetBinding {
             pattern,
@@ -317,19 +397,24 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         }
 
         self.bump();
-        let body = self.term()?;
+        let body = self.term();
 
         Ok(UniTerm::from(self.alloc.fun(args, body)))
     }
 
+    // test_err recover_if_missing_then
+    // if x 1 else 2
+
     /// `if <term> then <term> else <term>`.
     fn if_then_else(&mut self) -> PResult<UniTerm<'ast>> {
         self.expect(K::If)?;
-        let cond = self.term()?;
-        self.expect(K::Then)?;
-        let then_branch = self.term()?;
-        self.expect(K::Else)?;
-        let else_branch = self.term()?;
+        self.open(K::Then);
+        let cond = self.term();
+        self.close(K::Then);
+        self.open(K::Else);
+        let then_branch = self.term();
+        self.close(K::Else);
+        let else_branch = self.term();
 
         Ok(UniTerm::from(self.alloc.if_then_else(
             cond,
@@ -352,13 +437,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 let format = self.enum_tag()?;
                 let span = self.span_from(start);
 
-                Ok(UniTerm::from(mk_import_explicit(
-                    self.alloc, path, format, span,
-                )?))
+                let node = mk_import_explicit(self.alloc, path, format, span)
+                    .unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node);
+                Ok(UniTerm::from(node))
             } else {
-                Ok(UniTerm::from(mk_import_based_on_filename(
-                    self.alloc, path, span,
-                )?))
+                let node = mk_import_based_on_filename(self.alloc, path, span)
+                    .unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node);
+                Ok(UniTerm::from(node))
             }
         } else if self.at_any(IDENT) {
             let pkg = self.ident()?;
@@ -389,7 +474,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.bump();
                 let operand_start = self.start();
                 let operand = self.infix(level::NEG)?;
-                let operand = self.to_term(operand, operand_start)?;
+                let operand = self.term_from(operand, operand_start);
 
                 UniTerm::from(primop_app!(
                     self.alloc,
@@ -402,38 +487,43 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.bump();
                 let operand_start = self.start();
                 let operand = self.infix(level::NOT)?;
-                let operand = self.to_term(operand, operand_start)?;
+                let operand = self.term_from(operand, operand_start);
 
                 UniTerm::from(self.alloc.prim_op(PrimOp::BoolNot, iter::once(operand)))
             }
             _ => self.applicative()?,
         };
 
-        while let Some((op, op_level)) = BinOp::of(self.peek())
-            && op_level <= max
-        {
+        loop {
+            self.expecting(BINARY_OPERATORS);
+
+            let Some((op, op_level)) = BinOp::of(self.peek()).filter(|(_, level)| *level <= max)
+            else {
+                break;
+            };
+
             let rhs_max = match op {
                 BinOp::Arrow => level::ARROW,
                 _ => op_level - 1,
             };
 
             lhs = if let BinOp::Arrow = op {
-                let lhs = self.to_type(lhs, start)?;
+                let lhs = self.type_from(lhs, start);
                 self.bump();
                 let rhs_start = self.start();
                 let rhs = self.infix(rhs_max)?;
-                let rhs = self.to_type(rhs, rhs_start)?;
+                let rhs = self.type_from(rhs, rhs_start);
 
                 UniTerm::from(Type::from(TypeF::Arrow(
                     self.alloc.alloc(lhs),
                     self.alloc.alloc(rhs),
                 )))
             } else {
-                let lhs = self.to_term(lhs, start)?;
+                let lhs = self.term_from(lhs, start);
                 self.bump();
                 let rhs_start = self.start();
                 let rhs = self.infix(rhs_max)?;
-                let rhs = self.to_term(rhs, rhs_start)?;
+                let rhs = self.term_from(rhs, rhs_start);
 
                 UniTerm::from(match op {
                     BinOp::PrimOp(op) => primop_app!(self.alloc, op, lhs, rhs),
@@ -461,7 +551,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// An application `<head> <atom>*` (with possibly zero arguments).
     fn applicative(&mut self) -> PResult<UniTerm<'ast>> {
         let start = self.start();
-        let head = self.applicative_head()?.with_pos(self.pos_from(start));
+        let head_pos = {
+            let head = self.applicative_head()?;
+            let pos = self.pos_from(start);
+            (head.with_pos(pos), pos)
+        };
+        let (head, head_pos) = head_pos;
 
         if !self.at_any(ATOM_START) {
             return Ok(head);
@@ -471,12 +566,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         while self.at_any(ATOM_START) {
             let arg_start = self.start();
             let arg = self.atom()?;
-            args.push(self.to_term(arg, arg_start)?);
+            args.push(self.term_from(arg, arg_start));
         }
 
         // For a general application, we need the head to be a term. We don't support general type
         // applications yet - `Array T` is special cased as a type constructor.
-        let head = Ast::try_convert(self.alloc, head)?;
+        let head = self.convert_term(head, head_pos);
 
         // An enum tag applied to one argument is an enum variant, such as `'Foo {x = 1}`.
         if let (Node::EnumVariant { tag, arg: None }, 1) = (&head.node, args.len()) {
@@ -495,7 +590,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.bump();
                 let arg_start = self.start();
                 let arg = self.atom()?;
-                let arg = self.to_type(arg, arg_start)?;
+                let arg = self.type_from(arg, arg_start);
 
                 Ok(UniTerm::from(Type {
                     typ: TypeF::Array(self.alloc.alloc(arg)),
@@ -503,20 +598,35 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 }))
             }
             K::PrimOp => self.primop_app(),
+            // test_err recover_match_branch
+            // match { 'A => 1, 'B =>, 'C => 3 }
+
+            // test_err recover_match_branch_pattern
+            // match { 'A => 1, { => 2, 'C => 3 }
             K::Match => {
                 self.bump();
                 self.expect(K::LBrace)?;
+                self.open(K::RBrace);
                 let mut branches = Vec::new();
 
                 while !self.at(K::RBrace) {
-                    branches.push(self.match_branch()?);
+                    // A branch is a recovery point: a broken branch is dropped.
+                    let start = self.start();
+                    let depth = self.delims.len();
 
-                    if !self.eat(K::Comma) {
+                    match self.match_branch() {
+                        Ok(branch) => branches.push(branch),
+                        Err(error) => {
+                            self.recover(error, start, depth);
+                        }
+                    }
+
+                    if !self.list_separator(K::Comma, TokenSet::new(&[K::RBrace])) {
                         break;
                     }
                 }
 
-                self.expect(K::RBrace)?;
+                self.close(K::RBrace);
                 Ok(UniTerm::from(self.alloc.match_expr(branches)))
             }
             _ => self.atom(),
@@ -545,10 +655,15 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 }
                 #[cfg(not(feature = "nix-experimental"))]
                 {
-                    return Err(ParseError::DisabledFeature {
+                    let error = ParseError::DisabledFeature {
                         feature: String::from("nix-experimental"),
                         span: self.span_from(start),
-                    });
+                    };
+                    let arg_start = self.start();
+                    self.atom()?;
+                    let pos = self.pos_from(arg_start);
+
+                    return Ok(UniTerm::from(self.semantic_error(error, pos)));
                 }
             }
         };
@@ -557,7 +672,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         for _ in 0..arity {
             let arg_start = self.start();
             let arg = self.atom()?;
-            args.push(self.to_term(arg, arg_start)?);
+            args.push(self.term_from(arg, arg_start));
         }
 
         Ok(UniTerm::from(Ast::from(self.alloc.prim_op(op, args))))
@@ -565,14 +680,15 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `<pattern> [if <term>] => <term>`.
     fn match_branch(&mut self) -> PResult<MatchBranch<'ast>> {
+        self.open(K::DoubleArrow);
         let pattern = self.pattern()?;
         let guard = if self.eat(K::If) {
-            Some(self.term()?)
+            Some(self.term())
         } else {
             None
         };
-        self.expect(K::DoubleArrow)?;
-        let body = self.term()?;
+        self.close(K::DoubleArrow);
+        let body = self.term();
 
         Ok(MatchBranch {
             pattern,
@@ -587,7 +703,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let mut atom = self.atom_base()?;
 
         while self.at(K::Dot) {
-            let record = self.to_term(atom, start)?;
+            let record = self.term_from(atom, start);
             self.bump();
 
             let node = if self.at_any(EXTENDED_IDENT) {
@@ -635,8 +751,19 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     Ok(UniTerm::from(node.spanned(pos)))
                 } else {
                     self.bump();
-                    let inner = self.uniterm()?;
-                    self.expect(K::RParen)?;
+                    self.open(K::RParen);
+
+                    // A parenthesized term is a recovery point.
+                    //
+                    // test_err recover_parenthesized
+                    // f (1 +) 2
+                    let start = self.start();
+                    let depth = self.delims.len();
+                    let inner = self
+                        .uniterm()
+                        .unwrap_or_else(|error| UniTerm::from(self.recover(error, start, depth)));
+
+                    self.close(K::RParen);
                     Ok(inner)
                 }
             }
@@ -681,19 +808,22 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 let tag = self.enum_tag()?;
                 Ok(UniTerm::from(Node::EnumVariant { tag, arg: None }))
             }
+            // test_err recover_array_element
+            // [1, 2 +, 3]
             K::LBracket => {
                 self.bump();
+                self.open(K::RBracket);
                 let mut elts = Vec::new();
 
                 while !self.at(K::RBracket) {
-                    elts.push(self.term()?);
+                    elts.push(self.term());
 
-                    if !self.eat(K::Comma) {
+                    if !self.list_separator(K::Comma, TokenSet::new(&[K::RBracket])) {
                         break;
                     }
                 }
 
-                self.expect(K::RBracket)?;
+                self.close(K::RBracket);
                 Ok(UniTerm::from(self.alloc.array(elts)))
             }
             K::Dyn
@@ -710,7 +840,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     pos: self.pos_from(start),
                 }))
             }
-            _ => Err(self.unexpected()),
+            _ => {
+                self.expecting(TERM_START);
+                Err(self.unexpected())
+            }
         }
     }
 
@@ -739,7 +872,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.bump();
                 "include"
             }
-            _ => return Err(self.unexpected()),
+            _ => {
+                self.expecting(IDENT);
+                return Err(self.unexpected());
+            }
         };
 
         Ok(self.spanned_ident(label, start))
@@ -755,7 +891,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             K::Priority => "priority",
             K::Optional => "optional",
             K::NotExported => "not_exported",
-            _ => return self.ident(),
+            _ => {
+                self.expecting(EXTENDED_IDENT);
+                return self.ident();
+            }
         };
 
         let start = self.start();

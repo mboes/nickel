@@ -6,7 +6,84 @@ input_file: parser/resources/invalid/let_missing_in.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: Let {
+        bindings: [
+            LetBinding {
+                pattern: Pattern {
+                    data: Any(
+                        LocIdent {
+                            ident: `x`,
+                            pos: Original(
+                                4..5
+                            )
+                        }
+                    ),
+                    alias: None,
+                    pos: Original(
+                        4..5
+                    )
+                },
+                metadata: LetMetadata {
+                    doc: None,
+                    annotation: Annotation {
+                        typ: None,
+                        contracts: []
+                    }
+                },
+                value: Ast {
+                    node: Number(
+                        1
+                    ),
+                    pos: Original(
+                        8..9
+                    )
+                }
+            }
+        ],
+        body: Ast {
+            node: ParseError(
+                UnexpectedEOF(
+                    FileId(
+                        0
+                    ),
+                    [
+                        "expression",
+                        "`in`",
+                        "`,`",
+                        "`:`",
+                        "`!=`",
+                        "`&`",
+                        "`.`",
+                        "`+`",
+                        "`*`",
+                        "`/`",
+                        "`%`",
+                        "`++`",
+                        "`==`",
+                        "`@`",
+                        "`&&`",
+                        "`||`",
+                        "`|`",
+                        "`|>`",
+                        "`->`",
+                        "`<`",
+                        "`<=`",
+                        "`>`",
+                        "`>=`"
+                    ]
+                )
+            ),
+            pos: Original(
+                9..9
+            )
+        },
+        rec: false
+    },
+    pos: Original(
+        0..9
+    )
+}
 
 ## Errors
 
@@ -14,7 +91,10 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    []
+    [
+        "`in`",
+        "`,`"
+    ]
 )
   |
 2 | 

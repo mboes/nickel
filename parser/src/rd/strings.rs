@@ -2,7 +2,10 @@
 
 use std::iter;
 
-use super::{PResult, Parser, tokens::TokenKind as K};
+use super::{
+    PResult, Parser,
+    tokens::{TokenKind as K, TokenSet},
+};
 
 use crate::{
     ast::{Ast, Node, StringChunk, builder},
@@ -37,10 +40,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     let literal = self.chunk_literal();
                     chunks.push(StringChunk::Literal(literal));
                 }
+                // test_err recover_interpolation
+                // "a %{ 1 + } b"
                 K::StrInterpolation | K::MultiStrInterpolation => {
                     self.bump();
-                    let term = self.term()?;
-                    self.expect(K::RBrace)?;
+                    self.open(K::RBrace);
+                    let term = self.term();
+                    self.close(K::RBrace);
                     chunks.push(StringChunk::Expr(term, 0));
                 }
                 K::DoubleQuote if standard => {
@@ -51,7 +57,14 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     self.bump();
                     break;
                 }
-                _ => return Err(self.unexpected()),
+                _ => {
+                    self.expecting(TokenSet::new(&[if standard {
+                        K::DoubleQuote
+                    } else {
+                        K::MultiStrEnd
+                    }]));
+                    return Err(self.unexpected());
+                }
             }
         }
 
@@ -138,7 +151,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.expect(K::DoubleQuote)?;
                 Ok(literal.into())
             }
-            _ => Err(self.unexpected()),
+            _ => {
+                self.expecting(TokenSet::new(&[K::RawEnumTag, K::StrEnumTagBegin]));
+                Err(self.unexpected())
+            }
         }
     }
 }

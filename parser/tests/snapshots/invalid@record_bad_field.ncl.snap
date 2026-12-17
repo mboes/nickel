@@ -6,13 +6,129 @@ input_file: parser/resources/invalid/record_bad_field.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: Record(
+        Record {
+            includes: [],
+            field_defs: [
+                FieldDef {
+                    path: [
+                        Ident(
+                            LocIdent {
+                                ident: `a`,
+                                pos: Original(
+                                    89..90
+                                )
+                            }
+                        )
+                    ],
+                    metadata: FieldMetadata {
+                        doc: None,
+                        annotation: Annotation {
+                            typ: None,
+                            contracts: []
+                        },
+                        opt: false,
+                        not_exported: false,
+                        priority: Neutral
+                    },
+                    value: Some(
+                        Ast {
+                            node: Number(
+                                1
+                            ),
+                            pos: Original(
+                                93..94
+                            )
+                        }
+                    ),
+                    pos: Original(
+                        89..94
+                    )
+                },
+                FieldDef {
+                    path: [
+                        Ident(
+                            LocIdent {
+                                ident: `b`,
+                                pos: Original(
+                                    96..97
+                                )
+                            }
+                        )
+                    ],
+                    metadata: FieldMetadata {
+                        doc: None,
+                        annotation: Annotation {
+                            typ: None,
+                            contracts: []
+                        },
+                        opt: false,
+                        not_exported: false,
+                        priority: Neutral
+                    },
+                    value: None,
+                    pos: Original(
+                        96..97
+                    )
+                },
+                FieldDef {
+                    path: [
+                        Ident(
+                            LocIdent {
+                                ident: `e`,
+                                pos: Original(
+                                    103..104
+                                )
+                            }
+                        )
+                    ],
+                    metadata: FieldMetadata {
+                        doc: None,
+                        annotation: Annotation {
+                            typ: None,
+                            contracts: []
+                        },
+                        opt: false,
+                        not_exported: false,
+                        priority: Neutral
+                    },
+                    value: Some(
+                        Ast {
+                            node: Number(
+                                2
+                            ),
+                            pos: Original(
+                                107..108
+                            )
+                        }
+                    ),
+                    pos: Original(
+                        103..108
+                    )
+                }
+            ],
+            open: false
+        }
+    ),
+    pos: Original(
+        87..110
+    )
+}
 
 ## Errors
 
 UnexpectedToken(
     98..99,
-    []
+    [
+        "`,`",
+        "`;`",
+        "`:`",
+        "`=`",
+        "`.`",
+        "`|`",
+        "`}`"
+    ]
 )
   |
 2 | { a = 1, b c d, e = 2 }

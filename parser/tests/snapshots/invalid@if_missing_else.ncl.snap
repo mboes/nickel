@@ -6,7 +6,65 @@ input_file: parser/resources/invalid/if_missing_else.ncl
 ---
 ## Value
 
-<none>
+Ast {
+    node: IfThenElse {
+        cond: Ast {
+            node: Bool(
+                true
+            ),
+            pos: Original(
+                3..7
+            )
+        },
+        then_branch: Ast {
+            node: Number(
+                1
+            ),
+            pos: Original(
+                13..14
+            )
+        },
+        else_branch: Ast {
+            node: ParseError(
+                UnexpectedEOF(
+                    FileId(
+                        0
+                    ),
+                    [
+                        "expression",
+                        "`else`",
+                        "`:`",
+                        "`!=`",
+                        "`&`",
+                        "`.`",
+                        "`+`",
+                        "`*`",
+                        "`/`",
+                        "`%`",
+                        "`++`",
+                        "`==`",
+                        "`@`",
+                        "`&&`",
+                        "`||`",
+                        "`|`",
+                        "`|>`",
+                        "`->`",
+                        "`<`",
+                        "`<=`",
+                        "`>`",
+                        "`>=`"
+                    ]
+                )
+            ),
+            pos: Original(
+                14..14
+            )
+        }
+    },
+    pos: Original(
+        0..14
+    )
+}
 
 ## Errors
 
@@ -14,7 +72,9 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    []
+    [
+        "`else`"
+    ]
 )
   |
 2 | 
