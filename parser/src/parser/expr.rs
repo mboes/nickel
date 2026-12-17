@@ -704,6 +704,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         while self.at(K::Dot) {
             let record = self.term_from(atom, start);
+            let dot_start = self.start();
             self.bump();
 
             let node = if self.at_any(EXTENDED_IDENT) {
@@ -715,7 +716,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 let field = self.string_chunks()?.spanned(self.pos_from(field_start));
                 mk_access(self.alloc, field, record)
             } else {
-                return Err(self.unexpected());
+                // A dynamic access, whose field is an error node.
+                //
+                // test_err recover_missing_field_access
+                // let r = { a = 1 } in r. + 1
+                let field = self.missing_field(dot_start);
+                self.alloc.prim_op(PrimOp::RecordGet, [field, record])
             };
 
             atom = UniTerm::from(node.spanned(self.pos_from(start)));

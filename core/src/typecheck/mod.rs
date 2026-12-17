@@ -57,7 +57,7 @@
 use crate::{
     ast::{
         Annotation, Ast, AstAlloc, LetBinding, MatchBranch, Node, StringChunk, TryConvert,
-        alloc::CloneTo, pattern::bindings::Bindings as _, record::FieldDef, typ::*,
+        alloc::CloneTo, pattern::bindings::Bindings as _, primop::PrimOp, record::FieldDef, typ::*,
     },
     cache::AstImportResolver,
     environment::Environment,
@@ -2689,6 +2689,19 @@ impl<'ast> Infer<'ast> for Ast<'ast> {
             // already instantiated with free unification variables, to save building a polymorphic
             // type that would be instantiated immediately. Thus, the type of a primop is currently
             // always monomorphic.
+            // An access whose field name couldn't be parsed, as in `foo.bar.` (the parser
+            // represents the missing name as an error node). We don't know which field is
+            // accessed, so we don't constrain the record, and the result can have any type.
+            Node::PrimOpApp {
+                op: PrimOp::RecordGet,
+                args: [field, record],
+            } if matches!(field.node, Node::ParseError(_)) => {
+                let ty_res = state.table.fresh_type_uvar(ctxt.var_level);
+                visitor.visit_term(self, ty_res.clone());
+                record.infer(state, ctxt, visitor)?;
+
+                Ok(ty_res)
+            }
             Node::PrimOpApp { op, args } => {
                 let (tys_args, ty_res) = op.primop_type(state, ctxt.var_level)?;
 

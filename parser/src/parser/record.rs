@@ -10,7 +10,7 @@ use super::{
 
 use crate::{
     ast::{
-        Annotation, LetMetadata, MergePriority, Number,
+        Annotation, Ast, LetMetadata, MergePriority, Node, Number,
         record::{FieldDef, FieldMetadata, FieldPathElem, Include},
         typ::{RecordRows, Type},
     },
@@ -231,11 +231,23 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     }
 
     /// A field path, as in `{foo."bar bar".baz = "value"}`.
+    ///
+    /// A missing element after a `.` is reported, and becomes an error node.
     fn field_path(&mut self) -> PResult<Vec<FieldPathElem<'ast>>> {
         let mut path = vec![self.field_path_elem()?];
 
-        while self.eat(K::Dot) {
-            path.push(self.field_path_elem()?);
+        while self.at(K::Dot) {
+            let dot_start = self.start();
+            self.bump();
+
+            if self.at_any(STRING_START) || self.at_any(EXTENDED_IDENT) {
+                path.push(self.field_path_elem()?);
+            } else {
+                // test_err recover_missing_field_path_elem
+                // { a.b. = 1, c = 2 }
+                path.push(FieldPathElem::Expr(self.missing_field(dot_start)));
+                break;
+            }
         }
 
         Ok(path)
@@ -260,6 +272,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         path.into_iter()
             .map(|elem| match elem {
                 FieldPathElem::Ident(ident) => Ok(ident),
+                FieldPathElem::Expr(Ast {
+                    node: Node::ParseError(error),
+                    ..
+                }) => Err((*error).clone()),
                 // `FieldPathElem::expr` already turns static strings into identifiers: this is
                 // actual interpolation.
                 FieldPathElem::Expr(expr) => Err(ParseError::InterpolationInStaticPath {
