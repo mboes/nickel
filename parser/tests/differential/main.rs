@@ -12,18 +12,26 @@
 //!
 //! The candidate's ASTs must also uphold the span invariants of [common::spans].
 //!
+//! The `mutations` test does the same on mutants of the small inputs of the corpus (see [mutate]),
+//! which are mostly invalid.
+//!
 //! Set `NICKEL_DIFFERENTIAL_FILTER=<substring>` to only run the cases whose name contains the
-//! given substring.
+//! given substring. Set `NICKEL_DIFFERENTIAL_MUTANTS=<count>` and
+//! `NICKEL_DIFFERENTIAL_SEED=<seed>` to fuzz more (or differently) than the default.
 
 #[path = "../common/mod.rs"]
 mod common;
 mod corpus;
+mod mutate;
 
 use common::{parsers, spans};
 
 use std::collections::BTreeMap;
 
-use nickel_lang_parser::{ast::AstAlloc, files::Files};
+use nickel_lang_parser::{
+    ast::AstAlloc,
+    files::{FileId, Files},
+};
 use similar::TextDiff;
 
 use common::parsers::{Entry, Outcome, ParserImpl};
@@ -97,6 +105,27 @@ enum Failure {
     UnexpectedErrors { errors: String },
     /// The reference reported errors, the candidate didn't.
     MissingErrors { reference_errors: String },
+    /// The candidate panicked.
+    CandidatePanic { message: String },
+}
+
+/// Parse a case, turning a panic into an error carrying the panic message.
+fn parse_catching(
+    parser: &dyn ParserImpl,
+    alloc: &AstAlloc,
+    file_id: FileId,
+    case: &Case,
+) -> Result<Outcome, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        parser.parse(alloc, file_id, case.entry, &case.source)
+    }))
+    .map_err(|payload| {
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| String::from("<no message>"))
+    })
 }
 
 fn compare(reference: &Outcome, candidate: &Outcome) -> Option<Failure> {
@@ -189,16 +218,33 @@ fn run_differential(reference: &dyn ParserImpl, candidate: &dyn ParserImpl, case
         let alloc_ref = AstAlloc::new();
         let alloc_cand = AstAlloc::new();
 
-        let reference_outcome = reference.parse(&alloc_ref, file_id, case.entry, &case.source);
-        let candidate_outcome = candidate.parse(&alloc_cand, file_id, case.entry, &case.source);
+        let reference_outcome = parse_catching(reference, &alloc_ref, file_id, case);
+        let candidate_outcome = parse_catching(candidate, &alloc_cand, file_id, case);
 
         let stat = stats.entry(case.entry).or_default();
         stat.0 += 1;
-        if reference_outcome.errors.is_empty() {
+        if reference_outcome
+            .as_ref()
+            .is_ok_and(|outcome| outcome.errors.is_empty())
+        {
             stat.1 += 1;
         }
 
-        if let Some(failure) = compare(&reference_outcome, &candidate_outcome) {
+        let failure = match (&reference_outcome, &candidate_outcome) {
+            (_, Err(message)) => Some(Failure::CandidatePanic {
+                message: message.clone(),
+            }),
+            (Ok(reference), Ok(candidate)) => compare(reference, candidate),
+            // The reference has bugs too: the LALRPOP parser trips a debug assertion during error
+            // recovery on some invalid inputs. We consider that it rejects the input.
+            (Err(message), Ok(candidate)) => (candidate.errors.is_empty()
+                && candidate.value.is_some())
+            .then(|| Failure::MissingErrors {
+                reference_errors: format!("the reference panicked: {message}"),
+            }),
+        };
+
+        if let Some(failure) = failure {
             failures.push((case, failure));
         }
     }
@@ -245,6 +291,9 @@ fn run_differential(reference: &dyn ParserImpl, candidate: &dyn ParserImpl, case
                 "--- the reference reported errors, but the candidate succeeded. Reference \
                 errors:\n{reference_errors}\n"
             )),
+            Failure::CandidatePanic { message } => {
+                report.push_str(&format!("--- the candidate panicked:\n{message}\n"))
+            }
         }
     }
 
@@ -264,6 +313,29 @@ fn run_differential(reference: &dyn ParserImpl, candidate: &dyn ParserImpl, case
 #[test]
 fn differential() {
     run_differential(parsers::reference(), parsers::candidate(), &full_corpus());
+}
+
+#[test]
+fn mutations() {
+    let env_number = |var: &str, default: u64| {
+        std::env::var(var).map_or(default, |value| {
+            value
+                .parse()
+                .unwrap_or_else(|_| panic!("{var} must be a number"))
+        })
+    };
+    let count = env_number("NICKEL_DIFFERENTIAL_MUTANTS", 20_000) as usize;
+    let seed = env_number("NICKEL_DIFFERENTIAL_SEED", 0x5eed);
+
+    // We don't apply the filter before mutation, so that the names of the mutants (and the mutants
+    // themselves) don't depend on it.
+    let mut mutants = mutate::mutants(&corpus::collect(), count, seed);
+
+    if let Some(filter) = filter() {
+        mutants.retain(|case| case.name.contains(&filter));
+    }
+
+    run_differential(parsers::reference(), parsers::candidate(), &mutants);
 }
 
 /// Check the span invariants on the candidate's ASTs, for every input it parses without errors.

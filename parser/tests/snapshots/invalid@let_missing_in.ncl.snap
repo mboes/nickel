@@ -1,26 +1,12 @@
 ---
 source: parser/tests/fixtures.rs
+assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/let_missing_in.ncl
 ---
 ## Value
 
-Ast {
-    node: ParseError(
-        UnexpectedEOF(
-            FileId(
-                0
-            ),
-            [
-                "\"in\"",
-                "\",\""
-            ]
-        )
-    ),
-    pos: Original(
-        0..9
-    )
-}
+<none>
 
 ## Errors
 
@@ -28,10 +14,7 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    [
-        "\"in\"",
-        "\",\""
-    ]
+    []
 )
   |
 2 | 

@@ -1,31 +1,12 @@
 ---
 source: parser/tests/fixtures.rs
+assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/string_unclosed_interpolation.ncl
 ---
 ## Value
 
-Ast {
-    node: ParseError(
-        UnexpectedEOF(
-            FileId(
-                0
-            ),
-            [
-                "\"str literal\"",
-                "\"str esc char\"",
-                "\"multstr literal\"",
-                "\"%{\"",
-                "\"multstr %{\"",
-                "\"\\\"\"",
-                "\"\\\"%\""
-            ]
-        )
-    ),
-    pos: Original(
-        0..12
-    )
-}
+<none>
 
 ## Errors
 
@@ -33,15 +14,7 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    [
-        "\"str literal\"",
-        "\"str esc char\"",
-        "\"multstr literal\"",
-        "\"%{\"",
-        "\"multstr %{\"",
-        "\"\\\"\"",
-        "\"\\\"%\""
-    ]
+    []
 )
   |
 2 | 

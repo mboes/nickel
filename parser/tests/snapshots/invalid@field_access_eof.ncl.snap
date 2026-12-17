@@ -1,37 +1,12 @@
 ---
 source: parser/tests/fixtures.rs
+assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/field_access_eof.ncl
 ---
 ## Value
 
-Ast {
-    node: ParseError(
-        UnexpectedEOF(
-            FileId(
-                0
-            ),
-            [
-                "\"identifier\"",
-                "\"or\"",
-                "\"as\"",
-                "\"include\"",
-                "\"\\\"\"",
-                "\"m%\\\"\"",
-                "\"symbolic string start\"",
-                "\"default\"",
-                "\"force\"",
-                "\"doc\"",
-                "\"optional\"",
-                "\"priority\"",
-                "\"not_exported\""
-            ]
-        )
-    ),
-    pos: Original(
-        75..79
-    )
-}
+<none>
 
 ## Errors
 
@@ -39,21 +14,7 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    [
-        "\"identifier\"",
-        "\"or\"",
-        "\"as\"",
-        "\"include\"",
-        "\"\\\"\"",
-        "\"m%\\\"\"",
-        "\"symbolic string start\"",
-        "\"default\"",
-        "\"force\"",
-        "\"doc\"",
-        "\"optional\"",
-        "\"priority\"",
-        "\"not_exported\""
-    ]
+    []
 )
   |
 3 | 

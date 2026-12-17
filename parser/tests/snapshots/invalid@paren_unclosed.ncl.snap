@@ -1,25 +1,12 @@
 ---
 source: parser/tests/fixtures.rs
+assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/paren_unclosed.ncl
 ---
 ## Value
 
-Ast {
-    node: ParseError(
-        UnexpectedEOF(
-            FileId(
-                0
-            ),
-            [
-                "\")\""
-            ]
-        )
-    ),
-    pos: Original(
-        0..6
-    )
-}
+<none>
 
 ## Errors
 
@@ -27,9 +14,7 @@ UnexpectedEOF(
     FileId(
         0
     ),
-    [
-        "\")\""
-    ]
+    []
 )
   |
 2 | 

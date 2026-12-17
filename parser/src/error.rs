@@ -256,7 +256,7 @@ impl ParseError {
         }
     }
 
-    fn from_lexical(error: LexicalError, file_id: FileId) -> ParseError {
+    pub(crate) fn from_lexical(error: LexicalError, file_id: FileId) -> ParseError {
         match error {
             LexicalError::Generic(range) => {
                 ParseError::UnexpectedToken(mk_span(file_id, range.start, range.end), Vec::new())

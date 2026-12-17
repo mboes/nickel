@@ -7,7 +7,6 @@ use nickel_lang_parser::{
     ast::{Ast, AstAlloc},
     error::ParseError,
     files::FileId,
-    grammar,
     lexer::Lexer,
 };
 
@@ -262,58 +261,81 @@ impl<'ast> From<ExtendedTerm<Ast<'ast>>> for ExtendedTermRepr<'ast> {
     }
 }
 
+/// Implement [ParserImpl] for a type, given the module exposing the parsers of each entry point.
+macro_rules! parser_impl {
+    ($ty:ident, $name:literal, $module:path) => {
+        impl ParserImpl for $ty {
+            fn name(&self) -> &'static str {
+                $name
+            }
+
+            fn parse(
+                &self,
+                alloc: &AstAlloc,
+                file_id: FileId,
+                entry: Entry,
+                source: &str,
+            ) -> Outcome {
+                use $module as parsers;
+                let lexer = Lexer::new(source);
+
+                match entry {
+                    Entry::Term => Outcome::from_result(
+                        parsers::TermParser::new()
+                            .parse_tolerant(alloc, file_id, lexer)
+                            .map(|(t, e)| (t, e.errors)),
+                    ),
+                    Entry::ExtendedTerm => Outcome::from_result(
+                        parsers::ExtendedTermParser::new()
+                            .parse_tolerant(alloc, file_id, lexer)
+                            .map(|(t, e)| (ExtendedTermRepr::from(t), e.errors)),
+                    ),
+                    Entry::FixedType => Outcome::from_result(
+                        parsers::FixedTypeParser::new()
+                            .parse_tolerant(alloc, file_id, lexer)
+                            .map(|(t, e)| (t, e.errors)),
+                    ),
+                    Entry::StaticFieldPath => Outcome::from_result(
+                        parsers::StaticFieldPathParser::new()
+                            .parse_tolerant(alloc, file_id, lexer)
+                            .map(|(t, e)| (t, e.errors)),
+                    ),
+                    Entry::CliFieldAssignment => Outcome::from_result(
+                        parsers::CliFieldAssignmentParser::new()
+                            .parse_tolerant(alloc, file_id, lexer)
+                            .map(|(t, e)| (t, e.errors)),
+                    ),
+                }
+            }
+
+            fn parse_term<'ast>(
+                &self,
+                alloc: &'ast AstAlloc,
+                file_id: FileId,
+                source: &str,
+            ) -> Option<(Ast<'ast>, Vec<ParseError>)> {
+                use $module as parsers;
+
+                parsers::TermParser::new()
+                    .parse_tolerant(alloc, file_id, Lexer::new(source))
+                    .ok()
+                    .map(|(t, e)| (t, e.errors))
+            }
+        }
+    };
+}
+
 /// The LALRPOP-generated parser: the reference implementation.
 pub struct Lalrpop;
+parser_impl!(Lalrpop, "lalrpop", nickel_lang_parser::lalrpop_grammar);
 
-impl ParserImpl for Lalrpop {
-    fn name(&self) -> &'static str {
-        "lalrpop"
-    }
-
-    fn parse(&self, alloc: &AstAlloc, file_id: FileId, entry: Entry, source: &str) -> Outcome {
-        let lexer = Lexer::new(source);
-
-        match entry {
-            Entry::Term => Outcome::from_result(
-                grammar::TermParser::new()
-                    .parse_tolerant(alloc, file_id, lexer)
-                    .map(|(t, e)| (t, e.errors)),
-            ),
-            Entry::ExtendedTerm => Outcome::from_result(
-                grammar::ExtendedTermParser::new()
-                    .parse_tolerant(alloc, file_id, lexer)
-                    .map(|(t, e)| (ExtendedTermRepr::from(t), e.errors)),
-            ),
-            Entry::FixedType => Outcome::from_result(
-                grammar::FixedTypeParser::new()
-                    .parse_tolerant(alloc, file_id, lexer)
-                    .map(|(t, e)| (t, e.errors)),
-            ),
-            Entry::StaticFieldPath => Outcome::from_result(
-                grammar::StaticFieldPathParser::new()
-                    .parse_tolerant(alloc, file_id, lexer)
-                    .map(|(t, e)| (t, e.errors)),
-            ),
-            Entry::CliFieldAssignment => Outcome::from_result(
-                grammar::CliFieldAssignmentParser::new()
-                    .parse_tolerant(alloc, file_id, lexer)
-                    .map(|(t, e)| (t, e.errors)),
-            ),
-        }
-    }
-
-    fn parse_term<'ast>(
-        &self,
-        alloc: &'ast AstAlloc,
-        file_id: FileId,
-        source: &str,
-    ) -> Option<(Ast<'ast>, Vec<ParseError>)> {
-        grammar::TermParser::new()
-            .parse_tolerant(alloc, file_id, Lexer::new(source))
-            .ok()
-            .map(|(t, e)| (t, e.errors))
-    }
-}
+/// The hand-written recursive descent parser.
+pub struct RecursiveDescent;
+parser_impl!(
+    RecursiveDescent,
+    "recursive descent",
+    nickel_lang_parser::rd
+);
 
 /// The reference implementation that candidates are compared against.
 pub fn reference() -> &'static dyn ParserImpl {
@@ -321,10 +343,6 @@ pub fn reference() -> &'static dyn ParserImpl {
 }
 
 /// The implementation under test.
-///
-/// Until the recursive descent parser exists (phase 1), this is the reference implementation
-/// itself: comparing it with itself exercises the whole harness (corpus, mining, comparison and
-/// reporting) and checks that parsing is deterministic.
 pub fn candidate() -> &'static dyn ParserImpl {
-    &Lalrpop
+    &RecursiveDescent
 }

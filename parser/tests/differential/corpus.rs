@@ -72,6 +72,8 @@ pub fn collect() -> Vec<Case> {
         }
     }
 
+    cases.extend(snippets(&root));
+
     let mut manual_pages: Vec<_> = fs::read_dir(root.join("doc/manual"))
         .expect("doc/manual exists")
         .map(|entry| entry.unwrap().path())
@@ -86,6 +88,50 @@ pub fn collect() -> Vec<Case> {
             .to_string_lossy()
             .into_owned();
         cases.extend(manual_snippets(&name, &fs::read_to_string(&path).unwrap()));
+    }
+
+    cases
+}
+
+/// The one-line snippets of `parser/tests/differential/snippets`. Each file holds the inputs of
+/// one entry point (given by the file name), one per line. Empty lines and lines starting with
+/// `#` are ignored.
+fn snippets(root: &Path) -> Vec<Case> {
+    let dir = root.join("parser/tests/differential/snippets");
+    let mut files: Vec<_> = fs::read_dir(&dir)
+        .expect("the snippets directory exists")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.sort();
+
+    let mut cases = Vec::new();
+
+    for path in files {
+        let entry = match path.file_stem().unwrap().to_str().unwrap() {
+            "term" => Entry::Term,
+            "extended_term" => Entry::ExtendedTerm,
+            "fixed_type" => Entry::FixedType,
+            "static_field_path" => Entry::StaticFieldPath,
+            "cli_field_assignment" => Entry::CliFieldAssignment,
+            other => panic!("unknown entry point for snippet file {other}"),
+        };
+        let name = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+        for (idx, line) in fs::read_to_string(&path).unwrap().lines().enumerate() {
+            if line.trim().is_empty() || line.starts_with('#') {
+                continue;
+            }
+
+            cases.push(Case {
+                name: format!("{name}:{}", idx + 1),
+                entry,
+                source: line.to_owned(),
+            });
+        }
     }
 
     cases

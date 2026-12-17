@@ -17,6 +17,8 @@ metrics = ["dep:metrics", "dep:metrics-util"]
 clap = ["dep:clap"]
 nix-experimental = []
 incremental-experimental = []
+# Use the hand-written recursive descent parser instead of the LALRPOP-generated one.
+rd-parser = []
 
 [dependencies]
 bumpalo.workspace = true
