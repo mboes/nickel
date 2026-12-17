@@ -1,6 +1,5 @@
 ---
 source: parser/tests/fixtures.rs
-assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/field_access_eof.ncl
 ---

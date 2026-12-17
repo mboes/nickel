@@ -1,6 +1,5 @@
 ---
 source: parser/tests/fixtures.rs
-assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/unmatched_close_brace.ncl
 ---

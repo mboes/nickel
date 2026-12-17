@@ -8,7 +8,7 @@
 //! - the Nickel code blocks of the user manual (`doc/manual/*.md`), following the conventions of
 //!   `core/tests/manual`: REPL inputs are parsed with the `ExtendedTerm` entry point;
 //! - inputs for the secondary entry points (`FixedType`, `StaticFieldPath`, `CliFieldAssignment`),
-//!   mined from the reference ASTs of the corpus: see [mine].
+//!   mined from the ASTs of the corpus: see [mine].
 
 use std::{
     collections::BTreeSet,
@@ -93,11 +93,11 @@ pub fn collect() -> Vec<Case> {
     cases
 }
 
-/// The one-line snippets of `parser/tests/differential/snippets`. Each file holds the inputs of
+/// The one-line snippets of `parser/tests/corpus/snippets`. Each file holds the inputs of
 /// one entry point (given by the file name), one per line. Empty lines and lines starting with
 /// `#` are ignored.
 fn snippets(root: &Path) -> Vec<Case> {
-    let dir = root.join("parser/tests/differential/snippets");
+    let dir = root.join("parser/tests/corpus/snippets");
     let mut files: Vec<_> = fs::read_dir(&dir)
         .expect("the snippets directory exists")
         .map(|entry| entry.unwrap().path())
@@ -269,7 +269,7 @@ fn repl_inputs(content: &str) -> Vec<String> {
     inputs
 }
 
-/// Mine inputs for the secondary entry points from the (successfully parsed) reference AST of a
+/// Mine inputs for the secondary entry points from the (successfully parsed) AST of a
 /// [Entry::Term] case:
 ///
 /// - the source of every type and contract annotation becomes a [Entry::FixedType] case;

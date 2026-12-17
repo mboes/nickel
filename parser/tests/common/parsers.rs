@@ -1,4 +1,5 @@
-//! A uniform interface over parser implementations, so that they can be compared.
+//! Parsing of test inputs, with a uniform interface over the entry points and a canonical
+//! rendering of their results.
 
 use std::fmt::Debug;
 
@@ -7,10 +8,14 @@ use nickel_lang_parser::{
     ast::{Ast, AstAlloc},
     error::ParseError,
     files::FileId,
+    grammar::{
+        CliFieldAssignmentParser, ExtendedTermParser, FixedTypeParser, StaticFieldPathParser,
+        TermParser,
+    },
     lexer::Lexer,
 };
 
-/// The parser entry points, mirroring the public rules of the LALRPOP grammar.
+/// The parser entry points (see `nickel_lang_parser::grammar`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Entry {
     Term,
@@ -54,8 +59,8 @@ impl Outcome {
 /// We can't compare values with `PartialEq` instead of their `Debug` representation: `LocIdent`'s
 /// equality ignores positions, which we want to compare.
 ///
-/// We also abbreviate spans to `start..end`, dropping the file id: both parsers are always given
-/// the same one.
+/// We also abbreviate spans to `start..end`, dropping the file id, which doesn't depend on the
+/// input.
 pub fn canonicalize(rendering: &str) -> String {
     const MARKER: &str = "excluded: {";
     const GENERATED: &str = " (generated)";
@@ -222,25 +227,6 @@ pub fn prettify(compact: &str) -> String {
     out
 }
 
-/// A parser implementation. Values are compared through their `Debug` representation, which
-/// includes every position: two implementations agree only if they produce exactly the same
-/// trees, spans included.
-pub trait ParserImpl {
-    fn name(&self) -> &'static str;
-
-    /// Parse `source` with the given entry point, and render the result (see [Outcome]).
-    fn parse(&self, alloc: &AstAlloc, file_id: FileId, entry: Entry, source: &str) -> Outcome;
-
-    /// Parse a term and return the AST itself (and not only its rendering), for span validation
-    /// and mining. Returns `None` if the parse failed.
-    fn parse_term<'ast>(
-        &self,
-        alloc: &'ast AstAlloc,
-        file_id: FileId,
-        source: &str,
-    ) -> Option<(Ast<'ast>, Vec<ParseError>)>;
-}
-
 /// `ExtendedTerm` doesn't implement `Debug`. This mirror does.
 #[derive(Debug)]
 #[allow(
@@ -261,88 +247,48 @@ impl<'ast> From<ExtendedTerm<Ast<'ast>>> for ExtendedTermRepr<'ast> {
     }
 }
 
-/// Implement [ParserImpl] for a type, given the module exposing the parsers of each entry point.
-macro_rules! parser_impl {
-    ($ty:ident, $name:literal, $module:path) => {
-        impl ParserImpl for $ty {
-            fn name(&self) -> &'static str {
-                $name
-            }
+/// Parse `source` with the given entry point, and render the result (see [Outcome]).
+pub fn parse(alloc: &AstAlloc, file_id: FileId, entry: Entry, source: &str) -> Outcome {
+    let lexer = Lexer::new(source);
 
-            fn parse(
-                &self,
-                alloc: &AstAlloc,
-                file_id: FileId,
-                entry: Entry,
-                source: &str,
-            ) -> Outcome {
-                use $module as parsers;
-                let lexer = Lexer::new(source);
-
-                match entry {
-                    Entry::Term => Outcome::from_result(
-                        parsers::TermParser::new()
-                            .parse_tolerant(alloc, file_id, lexer)
-                            .map(|(t, e)| (t, e.errors)),
-                    ),
-                    Entry::ExtendedTerm => Outcome::from_result(
-                        parsers::ExtendedTermParser::new()
-                            .parse_tolerant(alloc, file_id, lexer)
-                            .map(|(t, e)| (ExtendedTermRepr::from(t), e.errors)),
-                    ),
-                    Entry::FixedType => Outcome::from_result(
-                        parsers::FixedTypeParser::new()
-                            .parse_tolerant(alloc, file_id, lexer)
-                            .map(|(t, e)| (t, e.errors)),
-                    ),
-                    Entry::StaticFieldPath => Outcome::from_result(
-                        parsers::StaticFieldPathParser::new()
-                            .parse_tolerant(alloc, file_id, lexer)
-                            .map(|(t, e)| (t, e.errors)),
-                    ),
-                    Entry::CliFieldAssignment => Outcome::from_result(
-                        parsers::CliFieldAssignmentParser::new()
-                            .parse_tolerant(alloc, file_id, lexer)
-                            .map(|(t, e)| (t, e.errors)),
-                    ),
-                }
-            }
-
-            fn parse_term<'ast>(
-                &self,
-                alloc: &'ast AstAlloc,
-                file_id: FileId,
-                source: &str,
-            ) -> Option<(Ast<'ast>, Vec<ParseError>)> {
-                use $module as parsers;
-
-                parsers::TermParser::new()
-                    .parse_tolerant(alloc, file_id, Lexer::new(source))
-                    .ok()
-                    .map(|(t, e)| (t, e.errors))
-            }
-        }
-    };
+    match entry {
+        Entry::Term => Outcome::from_result(
+            TermParser::new()
+                .parse_tolerant(alloc, file_id, lexer)
+                .map(|(t, e)| (t, e.errors)),
+        ),
+        Entry::ExtendedTerm => Outcome::from_result(
+            ExtendedTermParser::new()
+                .parse_tolerant(alloc, file_id, lexer)
+                .map(|(t, e)| (ExtendedTermRepr::from(t), e.errors)),
+        ),
+        Entry::FixedType => Outcome::from_result(
+            FixedTypeParser::new()
+                .parse_tolerant(alloc, file_id, lexer)
+                .map(|(t, e)| (t, e.errors)),
+        ),
+        Entry::StaticFieldPath => Outcome::from_result(
+            StaticFieldPathParser::new()
+                .parse_tolerant(alloc, file_id, lexer)
+                .map(|(t, e)| (t, e.errors)),
+        ),
+        Entry::CliFieldAssignment => Outcome::from_result(
+            CliFieldAssignmentParser::new()
+                .parse_tolerant(alloc, file_id, lexer)
+                .map(|(t, e)| (t, e.errors)),
+        ),
+    }
 }
 
-/// The LALRPOP-generated parser: the reference implementation.
-pub struct Lalrpop;
-parser_impl!(Lalrpop, "lalrpop", nickel_lang_parser::lalrpop_grammar);
-
-/// The hand-written recursive descent parser.
-pub struct RecursiveDescent;
-parser_impl!(
-    RecursiveDescent,
-    "recursive descent",
-    nickel_lang_parser::rd
-);
-
-/// The reference implementation that candidates are compared against.
-pub fn reference() -> &'static dyn ParserImpl {
-    &Lalrpop
-}
-
-/// The implementation under test.
-pub fn candidate() -> &'static dyn ParserImpl {
-    &RecursiveDescent
+/// Parse a term and return the AST itself (and not only its rendering), for span validation and
+/// mining. Returns `None` if the parse failed.
+pub fn parse_term<'ast>(
+    alloc: &'ast AstAlloc,
+    file_id: FileId,
+    source: &str,
+) -> Option<(Ast<'ast>, Vec<ParseError>)> {
+    TermParser::new()
+        .parse_tolerant(alloc, file_id, Lexer::new(source))
+        .ok()
+        .map(|(t, e)| (t, e.errors))
 }

@@ -1,6 +1,5 @@
 ---
 source: parser/tests/fixtures.rs
-assertion_line: 104
 description: Term
 input_file: parser/resources/inline/err/recover_record_field_value.ncl
 ---
@@ -78,7 +77,7 @@ Ast {
                                 )
                             ),
                             pos: Original(
-                                13..13
+                                12..12
                             )
                         }
                     ),

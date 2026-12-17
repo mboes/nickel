@@ -195,7 +195,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     // ---------------------------------------------------------------------------------------
 
     /// Convert a uniterm that started at `start` to a term, after setting its position to span
-    /// from `start` to the last consumed token (`AsTerm` in the LALRPOP grammar).
+    /// from `start` to the last consumed token.
     ///
     /// If the conversion fails, the error is reported and the term is an error node.
     pub(super) fn term_from(&mut self, ut: UniTerm<'ast>, start: usize) -> Ast<'ast> {
@@ -212,7 +212,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ast::try_convert(self.alloc, ut).unwrap_or_else(|error| self.semantic_error(error, pos))
     }
 
-    /// Same as [Self::term_from], but convert to a type (`AsType` in the LALRPOP grammar).
+    /// Same as [Self::term_from], but convert to a type.
     ///
     /// If the conversion fails, the error is reported and the type is a contract whose term is an
     /// error node.

@@ -17,8 +17,6 @@ metrics = ["dep:metrics", "dep:metrics-util"]
 clap = ["dep:clap"]
 nix-experimental = []
 incremental-experimental = []
-# Use the hand-written recursive descent parser instead of the LALRPOP-generated one.
-rd-parser = []
 
 [dependencies]
 bumpalo.workspace = true
@@ -30,7 +28,6 @@ dashu-float.workspace = true
 dashu-int.workspace = true
 dashu-ratio.workspace = true
 indexmap.workspace = true
-lalrpop-util.workspace = true
 logos.workspace = true
 metrics = { workspace = true, optional = true }
 metrics-util = { workspace = true, optional = true }
@@ -44,9 +41,6 @@ serde_json.workspace = true
 simple-counter.workspace = true
 toml_edit.workspace = true
 typed-arena.workspace = true
-
-[build-dependencies]
-lalrpop.workspace = true
 
 [dev-dependencies]
 assert_matches.workspace = true

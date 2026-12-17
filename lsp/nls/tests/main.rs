@@ -7,15 +7,6 @@ use test_generator::test_resources;
 
 use lsp_harness::{TestFixture, TestHarness, file_url_from_path};
 
-/// The inputs whose output depends on how the parser recovers from errors. The recursive descent
-/// parser has its own snapshots for them, with the `rd` suffix. To be removed along with the
-/// LALRPOP-generated parser.
-const PARSER_DEPENDENT_INPUTS: &[&str] = &[
-    "completion-incomplete.ncl",
-    "diagnostics-unparseable-import-causes-typechecking-error.ncl",
-    "no-crash-on-pretty-print.ncl",
-];
-
 #[test_resources("lsp/nls/tests/inputs/*.ncl")]
 fn check_snapshots(path: &str) {
     let _ = env_logger::try_init();
@@ -36,21 +27,11 @@ fn check_snapshots(path: &str) {
     }
     let output = String::from_utf8(harness.out).unwrap();
 
-    let is_parser_dependent = PARSER_DEPENDENT_INPUTS
-        .iter()
-        .any(|input| path.ends_with(&format!("/{input}")));
-    let snapshot_suffix =
-        if nickel_lang_core::parser::grammar::IS_RECURSIVE_DESCENT && is_parser_dependent {
-            "rd"
-        } else {
-            ""
-        };
-
     insta::with_settings!(
         {filters => vec![
             ("file:///C:", "file://"),
             ("C:\\\\\\\\", "/"), // This just matches "C:\\" but needs several of layers of escaping
-        ], snapshot_suffix => snapshot_suffix},
+        ]},
         {
             insta::assert_snapshot!(path, output);
         }

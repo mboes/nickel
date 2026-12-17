@@ -1,6 +1,5 @@
 ---
 source: parser/tests/fixtures.rs
-assertion_line: 104
 description: Term
 input_file: parser/resources/invalid/let_missing_value.ncl
 ---
@@ -41,7 +40,7 @@ Ast {
                         )
                     ),
                     pos: Original(
-                        8..8
+                        7..7
                     )
                 }
             }

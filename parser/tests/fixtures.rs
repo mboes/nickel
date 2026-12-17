@@ -65,11 +65,10 @@ enum Expect {
 fn check_fixture(dir: &str, path: &Path, expect: Expect) {
     let source = fs::read_to_string(path).unwrap();
     let entry = Entry::from_header(&source);
-    let candidate = parsers::candidate();
 
     let alloc = AstAlloc::new();
     let file_id = Files::empty().add(path.as_os_str(), source.clone());
-    let outcome = candidate.parse(&alloc, file_id, entry, &source);
+    let outcome = parsers::parse(&alloc, file_id, entry, &source);
 
     let mut snapshot = String::new();
     snapshot.push_str("## Value\n\n");
@@ -115,7 +114,7 @@ fn check_fixture(dir: &str, path: &Path, expect: Expect) {
 
             if entry == Entry::Term {
                 let alloc = AstAlloc::new();
-                let (ast, _) = candidate.parse_term(&alloc, file_id, &source).unwrap();
+                let (ast, _) = parsers::parse_term(&alloc, file_id, &source).unwrap();
                 let violations = common::spans::check(alloc.alloc(ast), &source);
                 assert!(
                     violations.is_empty(),
