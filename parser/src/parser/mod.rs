@@ -19,7 +19,7 @@
 //! - `pattern`: patterns;
 //! - `strings`: strings and enum tags;
 //! - `terminals`: identifiers, numbers and booleans;
-//! - `entry_points`: the public parsers, for a term, a type, etc.
+//! - `entry_points`: the public parsers, for a term, a type, etc., and their traits.
 //!
 //! The engine:
 //!
@@ -124,8 +124,8 @@ mod tokens;
 mod types;
 
 pub use entry_points::{
-    CliFieldAssignmentParser, ExtendedTermParser, FixedTypeParser, StaticFieldPathParser,
-    TermParser,
+    CliFieldAssignmentParser, ErrorTolerantParser, ExtendedTerm, ExtendedTermParser,
+    FixedTypeParser, FullyErrorTolerantParser, StaticFieldPathParser, TermParser,
 };
 
 use crate::{ast::AstAlloc, error::ParseError, files::FileId, lexer::Token, utils::mk_span};
