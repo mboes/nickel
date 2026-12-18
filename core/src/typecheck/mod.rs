@@ -2683,12 +2683,6 @@ impl<'ast> Infer<'ast> for Ast<'ast> {
                 visitor.visit_term(self, x_ty.clone());
                 Ok(x_ty)
             }
-            // Theoretically, we need to instantiate the type of the head of the primop application,
-            // that is, the primop itself. In practice,
-            // [crate::typecheck::operation::PrimOpType::primop_type] returns types that are
-            // already instantiated with free unification variables, to save building a polymorphic
-            // type that would be instantiated immediately. Thus, the type of a primop is currently
-            // always monomorphic.
             // An access whose field name couldn't be parsed, as in `foo.bar.` (the parser
             // represents the missing name as an error node). We don't know which field is
             // accessed, so we don't constrain the record, and the result can have any type.
@@ -2702,6 +2696,12 @@ impl<'ast> Infer<'ast> for Ast<'ast> {
 
                 Ok(ty_res)
             }
+            // Theoretically, we need to instantiate the type of the head of the primop application,
+            // that is, the primop itself. In practice,
+            // [crate::typecheck::operation::PrimOpType::primop_type] returns types that are
+            // already instantiated with free unification variables, to save building a polymorphic
+            // type that would be instantiated immediately. Thus, the type of a primop is currently
+            // always monomorphic.
             Node::PrimOpApp { op, args } => {
                 let (tys_args, ty_res) = op.primop_type(state, ctxt.var_level)?;
 
