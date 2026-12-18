@@ -1,58 +1,83 @@
 //! Annotations: types, contracts and metadata.
 
-use super::{PResult, Parser, tokens::T};
+use super::{
+    PResult, Parser,
+    tokens::{ANNOT_START, T},
+};
 
 use crate::{
     ast::{Annotation, LetMetadata, MergePriority, record::FieldMetadata, typ::Type},
     combine::CombineAlloc,
 };
 
+/// The rule for the types of an annotation: [Parser::typ] or [Parser::fixed_type].
+type TypeRule<'ast, P> = fn(&mut P) -> PResult<Type<'ast>>;
+
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    /// A series of type and contract annotations, as in `x : Number | Foo`.
-    pub(super) fn annot(&mut self) -> PResult<Option<Annotation<'ast>>> {
-        self.combined(|p| p.type_annot_atom(Self::fixed_type))
+    /// `annot = annot_atom(fixed_type)*`
+    pub(super) fn annot(&mut self) -> PResult<Annotation<'ast>> {
+        self.parse_annots(|p| p.annot_atom(Self::fixed_type))
     }
 
-    /// A series of let-binding annotations: types, contracts and documentation.
-    pub(super) fn let_annot(&mut self) -> PResult<Option<LetMetadata<'ast>>> {
-        self.combined(|p| {
-            let mut metadata = LetMetadata::default();
-
-            if p.eat_pair(T![|], T![doc]) {
-                metadata.doc = Some(p.doc()?);
-            } else if let Some(annotation) = p.type_annot_atom(Self::fixed_type)? {
-                metadata.annotation = annotation;
-            } else {
-                return Ok(None);
-            }
-
-            Ok(Some(metadata))
-        })
+    /// `let_annot = let_annot_atom(fixed_type)*`
+    pub(super) fn let_annot(&mut self) -> PResult<LetMetadata<'ast>> {
+        self.parse_annots(|p| p.let_annot_atom(Self::fixed_type))
     }
 
-    /// A series of field annotations: types, contracts, documentation, priorities, etc. The types
-    /// and contracts are parsed with `typ`.
+    /// `field_annot(typ) = field_annot_atom(typ)*`
     pub(super) fn field_annot(
         &mut self,
-        typ: fn(&mut Self) -> PResult<Type<'ast>>,
-    ) -> PResult<Option<FieldMetadata<'ast>>> {
-        self.combined(|p| p.field_annot_atom(typ))
+        typ: TypeRule<'ast, Self>,
+    ) -> PResult<FieldMetadata<'ast>> {
+        self.parse_annots(|p| p.field_annot_atom(typ))
     }
 
-    /// A single field annotation, if present.
-    fn field_annot_atom(
-        &mut self,
-        typ: fn(&mut Self) -> PResult<Type<'ast>>,
-    ) -> PResult<Option<FieldMetadata<'ast>>> {
-        if !self.at([T![|], T![:]]) {
-            return Ok(None);
+    /// ```text
+    /// annot_atom(typ) = ":" typ
+    ///                 | "|" typ
+    /// ```
+    fn annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<Annotation<'ast>> {
+        let mut annotation = Annotation::default();
+
+        if self.eat(T![:]) {
+            annotation.typ = Some(typ(self)?);
+        } else {
+            self.expect(T![|])?;
+            annotation.contracts = self.alloc.alloc_singleton(typ(self)?);
         }
 
-        let mut metadata = FieldMetadata::default();
+        Ok(annotation)
+    }
+
+    /// ```text
+    /// let_annot_atom(typ) = "|" "doc" static_string
+    ///                     | annot_atom(typ)
+    /// ```
+    fn let_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<LetMetadata<'ast>> {
+        let mut metadata = LetMetadata::default();
 
         if self.eat_pair(T![|], T![doc]) {
-            metadata.doc = Some(self.doc()?);
-        } else if self.eat_pair(T![|], T![default]) {
+            let doc = self.static_string()?;
+            metadata.doc = Some(self.alloc.alloc_str(&doc));
+        } else {
+            metadata.annotation = self.annot_atom(typ)?;
+        }
+
+        Ok(metadata)
+    }
+
+    /// ```text
+    /// field_annot_atom(typ) = "|" "default"
+    ///                       | "|" "force"
+    ///                       | "|" "priority" signed_number
+    ///                       | "|" "optional"
+    ///                       | "|" "not_exported"
+    ///                       | let_annot_atom(typ)
+    /// ```
+    fn field_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<FieldMetadata<'ast>> {
+        let mut metadata = FieldMetadata::default();
+
+        if self.eat_pair(T![|], T![default]) {
             metadata.priority = MergePriority::Bottom;
         } else if self.eat_pair(T![|], T![force]) {
             metadata.priority = MergePriority::Top;
@@ -63,51 +88,21 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         } else if self.eat_pair(T![|], T![not_exported]) {
             metadata.not_exported = true;
         } else {
-            metadata.annotation = self.type_annot_atom(typ)?.unwrap_or_default();
+            metadata = self.let_annot_atom(typ)?.into();
         }
 
-        Ok(Some(metadata))
+        Ok(metadata)
     }
 
-    /// The string following `| doc`.
-    fn doc(&mut self) -> PResult<&'ast str> {
-        let doc = self.static_string()?;
-        Ok(self.alloc.alloc_str(&doc))
-    }
-
-    /// `| <type>` or `: <type>`, a contract or type annotation, if present.
-    fn type_annot_atom(
+    /// Parse any number of annotations with `atom`, and combine them.
+    fn parse_annots<M: CombineAlloc<'ast> + Default>(
         &mut self,
-        typ: fn(&mut Self) -> PResult<Type<'ast>>,
-    ) -> PResult<Option<Annotation<'ast>>> {
-        let kind = self.peek();
+        mut atom: impl FnMut(&mut Self) -> PResult<M>,
+    ) -> PResult<M> {
+        let mut result = M::default();
 
-        if !matches!(kind, T![|] | T![:]) {
-            return Ok(None);
-        }
-
-        self.bump(kind);
-        let typ = typ(self)?;
-
-        let mut annotation = Annotation::default();
-        if kind == T![:] {
-            annotation.typ = Some(typ);
-        } else {
-            annotation.contracts = self.alloc.alloc_singleton(typ);
-        }
-
-        Ok(Some(annotation))
-    }
-
-    /// Parse annotations with `atom` until it returns `None`, and combine them.
-    fn combined<M: CombineAlloc<'ast> + Default>(
-        &mut self,
-        mut atom: impl FnMut(&mut Self) -> PResult<Option<M>>,
-    ) -> PResult<Option<M>> {
-        let mut result: Option<M> = None;
-
-        while let Some(next) = atom(self)? {
-            result = Some(M::combine(self.alloc, result.unwrap_or_default(), next));
+        while self.at(ANNOT_START) {
+            result = M::combine(self.alloc, result, atom(self)?);
         }
 
         Ok(result)

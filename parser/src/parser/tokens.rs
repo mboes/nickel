@@ -299,6 +299,9 @@ pub(crate) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
     TokenKind::PrimOp,
 ]));
 
+/// Tokens that start an annotation.
+pub(crate) const ANNOT_START: TokenSet = TokenSet::new(&[T![|], T![:]]);
+
 /// Tokens that start a constant pattern.
 pub(crate) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(&[
     T![null],

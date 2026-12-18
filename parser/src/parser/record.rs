@@ -136,7 +136,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// ```text
     /// include_decl = "include" "[" extended_ident,* "]"
-    ///              | "include" extended_ident field_annot?
+    ///              | "include" extended_ident field_annot(fixed_type)
     /// ```
     fn include_decl(&mut self) -> PResult<FieldDecl<'ast>> {
         self.bump(T![include]);
@@ -158,7 +158,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let ident = self.extended_ident()?;
         // We use a fixed type here: a record literal with an include expression will never be
         // interpreted as a record type, so we can fix its annotation right away.
-        let metadata = self.field_annot(Self::fixed_type)?.unwrap_or_default();
+        let metadata = self.field_annot(Self::fixed_type)?;
         Ok(FieldDecl::Include(Include { ident, metadata }))
     }
 
@@ -168,13 +168,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         self.at(T![include]) && (self.nth_at(1, T!['[']) || self.nth_at(1, EXTENDED_IDENT))
     }
 
-    /// `field_def = field_path field_annot? ("=" term)?`
+    /// `field_def = field_path field_annot(typ) ("=" term)?`
     fn field_def(&mut self) -> PResult<FieldDef<'ast>> {
         let start = self.start();
         let path = self.field_path()?;
         // This is the only place where we don't fix the type variables of an annotation right
         // away: the record might be a record type.
-        let metadata = self.field_annot(Self::typ)?.unwrap_or_default();
+        let metadata = self.field_annot(Self::typ)?;
         let value = self.after(T![=], |p| Ok(p.term()))?;
 
         Ok(FieldDef {

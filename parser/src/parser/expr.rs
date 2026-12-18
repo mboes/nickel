@@ -9,8 +9,8 @@ use super::{
     operators::{CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
     primops::{PrimOpSyntax, primop_syntax},
     tokens::{
-        ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT, STRING_START, T,
-        TERM_START, TokenKind as K,
+        ANNOT_START, ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT,
+        STRING_START, T, TERM_START, TokenKind as K,
     },
 };
 
@@ -101,17 +101,17 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// `annotated_infix_expr = infix_expr annot?`
+    /// `annotated_infix_expr = infix_expr annot`
     fn annotated_infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
         let start = self.start();
         let expr = self.infix_expr()?;
 
-        if !self.at([T![|], T![:]]) {
+        if !self.at(ANNOT_START) {
             return Ok(expr);
         }
 
         let expr = self.convert_to_term(expr, start);
-        let annot = self.annot()?.unwrap_or_default();
+        let annot = self.annot()?;
         Ok(annot.attach_to_ast(self.alloc, expr).into())
     }
 
@@ -144,10 +144,10 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         self.node_or_error(mk_let(self.alloc, rec, bindings, body))
     }
 
-    /// `let_binding = pattern let_annot? "=" term`
+    /// `let_binding = pattern let_annot "=" term`
     fn let_binding(&mut self) -> PResult<LetBinding<'ast>> {
         let pattern = self.pattern()?;
-        let metadata = self.let_annot()?.unwrap_or_default();
+        let metadata = self.let_annot()?;
         self.expect_or_insert(T![=]);
         let value = self.term();
 

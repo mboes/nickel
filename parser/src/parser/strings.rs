@@ -69,6 +69,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn chunk_literal(&mut self) -> String {
         let mut literal = String::new();
 
+        // This isn't `at`, because "expected string content" wouldn't be a helpful suggestion.
         while self.nth_at(0, K::StrLiteral) {
             match self.bump(K::StrLiteral) {
                 Token::Str(StringToken::Literal(s))
