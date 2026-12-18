@@ -73,6 +73,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(typ)
     }
 
+    /// `Array <atom>`.
+    pub(super) fn array_type(&mut self) -> PResult<TypeUnr<'ast>> {
+        self.bump(T![Array]);
+        let elt = self.as_type(Self::atom)?;
+        Ok(TypeF::Array(self.alloc.alloc(elt)))
+    }
+
     /// `{ _ : <type> }` or `{ _ | <fixed type> }`.
     fn dict_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.delimited(T!['{'], T!['}'], |p| {
@@ -102,7 +109,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `[| <enum row>,* [; <ident>] |]`.
     fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.delimited(T!["[|"], T!["|]"], |p| {
-            let rows = p.list(List::EnumRows, Self::enum_row)?;
+            let rows = p.list(List::ENUM_ROWS, Self::enum_row)?;
             let tail = p.after(T![;], Self::ident)?;
             Ok(mk_enum_type(p.alloc, rows, tail))
         })

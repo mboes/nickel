@@ -3,7 +3,7 @@
 use std::iter;
 
 use super::{
-    PResult, Parser, Progress,
+    PResult, Parser,
     tokens::{T, TokenKind as K},
 };
 
@@ -15,10 +15,16 @@ use crate::{
 };
 
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
+    /// A string, with its position (see [Self::string_chunks]).
+    pub(super) fn string(&mut self) -> PResult<Ast<'ast>> {
+        let (node, pos) = self.spanned(Self::string_chunks)?;
+        Ok(node.spanned(pos))
+    }
+
     /// A string, possibly with interpolation: a standard string `"..."`, a multiline string
     /// `m%"..."%` or a symbolic string `<prefix>-s%"..."%`. Symbolic strings are desugared to a
     /// record.
-    pub(super) fn string_chunks(&mut self) -> PResult<Node<'ast>> {
+    fn string_chunks(&mut self) -> PResult<Node<'ast>> {
         let standard = self.at(T!['"']);
         let symbolic_prefix = match self.peek() {
             T!['"'] | K::MultiStringStart => {
@@ -34,18 +40,15 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let end = if standard { T!['"'] } else { K::MultiStrEnd };
 
         let mut chunks: Vec<StringChunk<Ast<'ast>>> = Vec::new();
-        let mut progress = Progress::default();
 
         while !self.eat(end) {
-            progress.check(self);
-
             match self.peek() {
-                K::StrLiteral | K::MultiStrLiteral | K::StrEscapedChar => {
+                K::StrLiteral => {
                     chunks.push(StringChunk::Literal(self.chunk_literal()));
                 }
                 // test_err recover_interpolation
                 // "a %{ 1 + } b"
-                K::StrInterpolation | K::MultiStrInterpolation => {
+                K::Interpolation => {
                     self.bump_any();
                     chunks.push(StringChunk::Expr(self.term_until(T!['}']), 0));
                 }
@@ -86,10 +89,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn chunk_literal(&mut self) -> String {
         let mut literal = String::new();
 
-        while matches!(
-            self.peek(),
-            K::StrLiteral | K::MultiStrLiteral | K::StrEscapedChar
-        ) {
+        while matches!(self.peek(), K::StrLiteral) {
             match self.bump_any() {
                 Token::Str(StringToken::Literal(s))
                 | Token::MultiStr(MultiStringToken::Literal(s)) => literal.push_str(&s),
@@ -142,7 +142,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 Ok(literal.into())
             }
             _ => {
-                self.expecting([K::RawEnumTag, K::StrEnumTagBegin].into());
+                self.expecting([K::RawEnumTag, K::StrEnumTagBegin]);
                 Err(self.unexpected())
             }
         }

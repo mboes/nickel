@@ -6,195 +6,155 @@ use crate::{
     lexer::{MultiStringToken, NormalToken, StringToken, Token},
 };
 
-/// The kind of a token, without its data. The ~120 primitive operator tokens (`%array/map%`,
-/// ...) all have the kind [TokenKind::PrimOp]: see [primop_syntax] to know which operator it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub(crate) enum TokenKind {
+/// Define [TokenKind] from a table. Each row has the name of the kind, its spelling (for keywords
+/// and punctuation) and its description in error messages. A row with a spelling also defines
+/// `T![<spelling>]`, and the conversion from the lexer's token, which must have the same name.
+macro_rules! token_kinds {
+    ($($(#[$attr:meta])* $kind:ident $([$($spelling:tt)+])? $description:literal,)*) => {
+        /// The kind of a token, without its data. The ~120 primitive operator tokens
+        /// (`%array/map%`, ...) all have the kind [TokenKind::PrimOp]: see [primop_syntax] to know
+        /// which operator it is.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub(crate) enum TokenKind {
+            $($(#[$attr])* $kind,)*
+        }
+
+        /// The kind of a keyword or punctuation token, written as it appears in the source:
+        /// `T![let]`, `T![=>]`. Brackets and quotes are quoted: `T!['{']`, `T!["[|"]`.
+        macro_rules! T {
+            $($([$($spelling)+] => { $crate::parser::tokens::TokenKind::$kind };)?)*
+        }
+
+        pub(crate) use T;
+
+        impl TokenKind {
+            /// All the token kinds, in declaration order.
+            const ALL: &[TokenKind] = &[$(TokenKind::$kind),*];
+
+            /// The kind of a keyword or punctuation token.
+            fn of_spelled(token: &NormalToken<'_>) -> Option<TokenKind> {
+                match token {
+                    $($(NormalToken::$kind => Some(T![$($spelling)+]),)?)*
+                    _ => None,
+                }
+            }
+
+            /// A short description of the token kind, for error messages.
+            pub(crate) fn description(self) -> &'static str {
+                match self {
+                    $(TokenKind::$kind => $description,)*
+                }
+            }
+        }
+    };
+}
+
+token_kinds! {
     // Identifiers and contextual keywords (keywords that are valid identifiers)
-    Identifier,
-    Or,
-    As,
-    Include,
+    Identifier "identifier",
+    Or [or] "`or`",
+    As [as] "`as`",
+    Include [include] "`include`",
 
     // Literals
-    NumLiteral,
-    RawEnumTag,
+    NumLiteral "number literal",
+    RawEnumTag "enum tag",
     /// `'"`, the start of a quoted enum tag such as `'"some tag"`.
-    StrEnumTagBegin,
+    StrEnumTagBegin "enum tag",
 
     // Builtin types
-    Dyn,
-    NumberType,
-    BoolType,
-    StringType,
-    ArrayType,
+    Dyn [Dyn] "`Dyn`",
+    Number [Number] "`Number`",
+    Bool [Bool] "`Bool`",
+    String [String] "`String`",
+    Array [Array] "`Array`",
 
     // Keywords
-    If,
-    Then,
-    Else,
-    Forall,
-    In,
-    Let,
-    Rec,
-    Match,
-    Null,
-    True,
-    False,
-    Fun,
-    Import,
+    If [if] "`if`",
+    Then [then] "`then`",
+    Else [else] "`else`",
+    Forall [forall] "`forall`",
+    In [in] "`in`",
+    Let [let] "`let`",
+    Rec [rec] "`rec`",
+    Match [match] "`match`",
+    Null [null] "`null`",
+    True [true] "`true`",
+    False [false] "`false`",
+    Fun [fun] "`fun`",
+    Import [import] "`import`",
 
     // Metadata keywords
-    Default,
-    Doc,
-    Optional,
-    Priority,
-    Force,
-    NotExported,
+    Default [default] "`default`",
+    Doc [doc] "`doc`",
+    Optional [optional] "`optional`",
+    Priority [priority] "`priority`",
+    Force [force] "`force`",
+    NotExported [not_exported] "`not_exported`",
 
     // Punctuation and operators
-    QuestionMark,
-    Comma,
-    Semicolon,
-    Colon,
-    Dollar,
-    Equals,
-    NotEquals,
-    Ampersand,
-    Dot,
-    Plus,
-    Minus,
-    Times,
-    Div,
-    Percent,
-    DoublePlus,
-    DoubleEq,
-    At,
-    DoubleAnd,
-    DoublePipe,
-    Bang,
-    Ellipsis,
-    Pipe,
-    RightPipe,
-    SimpleArrow,
-    DoubleArrow,
-    Underscore,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    LParen,
-    RParen,
-    LessThan,
-    LessOrEq,
-    GreaterThan,
-    GreaterOrEq,
-    /// `[|`
-    EnumOpen,
-    /// `|]`
-    EnumClose,
+    QuestionMark [?] "`?`",
+    Comma [,] "`,`",
+    Semicolon [;] "`;`",
+    Colon [:] "`:`",
+    Equals [=] "`=`",
+    NotEquals [!=] "`!=`",
+    Ampersand [&] "`&`",
+    Dot [.] "`.`",
+    Plus [+] "`+`",
+    Minus [-] "`-`",
+    Times [*] "`*`",
+    Div [/] "`/`",
+    Percent [%] "`%`",
+    DoublePlus [++] "`++`",
+    DoubleEq [==] "`==`",
+    At [@] "`@`",
+    DoubleAnd [&&] "`&&`",
+    DoublePipe [||] "`||`",
+    Bang [!] "`!`",
+    Ellipsis [..] "`..`",
+    Pipe [|] "`|`",
+    RightPipe [|>] "`|>`",
+    SimpleArrow [->] "`->`",
+    DoubleArrow [=>] "`=>`",
+    Underscore [_] "`_`",
+    LBrace ['{'] "`{`",
+    RBrace ['}'] "`}`",
+    LBracket ['['] "`[`",
+    RBracket [']'] "`]`",
+    LParen ['('] "`(`",
+    RParen [')'] "`)`",
+    LAngleBracket [<] "`<`",
+    LessOrEq [<=] "`<=`",
+    RAngleBracket [>] "`>`",
+    GreaterOrEq [>=] "`>=`",
+    EnumOpen ["[|"] "`[|`",
+    EnumClose ["|]"] "`|]`",
 
-    PrimOp,
+    PrimOp "primitive operator",
 
     // Strings. The lexer emits the closing `"` of a standard string (or of a quoted enum tag) as
-    // a [TokenKind::DoubleQuote], whether it's in string mode or not.
-    DoubleQuote,
+    // a `DoubleQuote`, whether it's in string mode or not.
+    DoubleQuote ['"'] "`\"`",
     /// `m%"`
-    MultiStringStart,
+    MultiStringStart "`m%\"`",
     /// `<prefix>-s%"`
-    SymbolicStringStart,
-    StrLiteral,
-    StrEscapedChar,
-    /// `%{` in a standard string.
-    StrInterpolation,
-    MultiStrLiteral,
-    /// `%{` in a multiline string (with the right number of `%`).
-    MultiStrInterpolation,
+    SymbolicStringStart "symbolic string",
+    /// A literal part of a string, or an escaped character.
+    StrLiteral "string content",
+    /// `%{` in a string (with the right number of `%` in a multiline string).
+    Interpolation "`%{`",
     /// `"%` (with the right number of `%`).
-    MultiStrEnd,
+    MultiStrEnd "`\"%`",
 
     /// A token the parser never expects, such as the reserved `%rec_force%`.
-    Unexpected,
+    Unexpected "unexpected token",
     /// A lexical error.
-    LexError,
+    LexError "invalid token",
     /// The end of the input.
-    Eof,
+    Eof "end of input",
 }
-
-/// The kind of a keyword or punctuation token, written as it appears in the source: `T![let]`,
-/// `T![=>]`, `T!['{']`. Tokens that would unbalance the macro's brackets are written as strings,
-/// as in `T!["[|"]`. Tokens with data (identifiers, literals, ...) don't have a spelling: use
-/// their [TokenKind] directly.
-macro_rules! T {
-    [or] => { $crate::parser::tokens::TokenKind::Or };
-    [as] => { $crate::parser::tokens::TokenKind::As };
-    [include] => { $crate::parser::tokens::TokenKind::Include };
-    [Dyn] => { $crate::parser::tokens::TokenKind::Dyn };
-    [Number] => { $crate::parser::tokens::TokenKind::NumberType };
-    [Bool] => { $crate::parser::tokens::TokenKind::BoolType };
-    [String] => { $crate::parser::tokens::TokenKind::StringType };
-    [Array] => { $crate::parser::tokens::TokenKind::ArrayType };
-    [if] => { $crate::parser::tokens::TokenKind::If };
-    [then] => { $crate::parser::tokens::TokenKind::Then };
-    [else] => { $crate::parser::tokens::TokenKind::Else };
-    [forall] => { $crate::parser::tokens::TokenKind::Forall };
-    [in] => { $crate::parser::tokens::TokenKind::In };
-    [let] => { $crate::parser::tokens::TokenKind::Let };
-    [rec] => { $crate::parser::tokens::TokenKind::Rec };
-    [match] => { $crate::parser::tokens::TokenKind::Match };
-    [null] => { $crate::parser::tokens::TokenKind::Null };
-    [true] => { $crate::parser::tokens::TokenKind::True };
-    [false] => { $crate::parser::tokens::TokenKind::False };
-    [fun] => { $crate::parser::tokens::TokenKind::Fun };
-    [import] => { $crate::parser::tokens::TokenKind::Import };
-    [default] => { $crate::parser::tokens::TokenKind::Default };
-    [doc] => { $crate::parser::tokens::TokenKind::Doc };
-    [optional] => { $crate::parser::tokens::TokenKind::Optional };
-    [priority] => { $crate::parser::tokens::TokenKind::Priority };
-    [force] => { $crate::parser::tokens::TokenKind::Force };
-    [not_exported] => { $crate::parser::tokens::TokenKind::NotExported };
-    [?] => { $crate::parser::tokens::TokenKind::QuestionMark };
-    [,] => { $crate::parser::tokens::TokenKind::Comma };
-    [;] => { $crate::parser::tokens::TokenKind::Semicolon };
-    [:] => { $crate::parser::tokens::TokenKind::Colon };
-    [=] => { $crate::parser::tokens::TokenKind::Equals };
-    [!=] => { $crate::parser::tokens::TokenKind::NotEquals };
-    [&] => { $crate::parser::tokens::TokenKind::Ampersand };
-    [.] => { $crate::parser::tokens::TokenKind::Dot };
-    [+] => { $crate::parser::tokens::TokenKind::Plus };
-    [-] => { $crate::parser::tokens::TokenKind::Minus };
-    [*] => { $crate::parser::tokens::TokenKind::Times };
-    [/] => { $crate::parser::tokens::TokenKind::Div };
-    [%] => { $crate::parser::tokens::TokenKind::Percent };
-    [++] => { $crate::parser::tokens::TokenKind::DoublePlus };
-    [==] => { $crate::parser::tokens::TokenKind::DoubleEq };
-    [@] => { $crate::parser::tokens::TokenKind::At };
-    [&&] => { $crate::parser::tokens::TokenKind::DoubleAnd };
-    [||] => { $crate::parser::tokens::TokenKind::DoublePipe };
-    [!] => { $crate::parser::tokens::TokenKind::Bang };
-    [..] => { $crate::parser::tokens::TokenKind::Ellipsis };
-    [|] => { $crate::parser::tokens::TokenKind::Pipe };
-    [|>] => { $crate::parser::tokens::TokenKind::RightPipe };
-    [->] => { $crate::parser::tokens::TokenKind::SimpleArrow };
-    [=>] => { $crate::parser::tokens::TokenKind::DoubleArrow };
-    [_] => { $crate::parser::tokens::TokenKind::Underscore };
-    [<] => { $crate::parser::tokens::TokenKind::LessThan };
-    [<=] => { $crate::parser::tokens::TokenKind::LessOrEq };
-    [>] => { $crate::parser::tokens::TokenKind::GreaterThan };
-    [>=] => { $crate::parser::tokens::TokenKind::GreaterOrEq };
-    ['{'] => { $crate::parser::tokens::TokenKind::LBrace };
-    ['}'] => { $crate::parser::tokens::TokenKind::RBrace };
-    ['['] => { $crate::parser::tokens::TokenKind::LBracket };
-    [']'] => { $crate::parser::tokens::TokenKind::RBracket };
-    ['('] => { $crate::parser::tokens::TokenKind::LParen };
-    [')'] => { $crate::parser::tokens::TokenKind::RParen };
-    ["[|"] => { $crate::parser::tokens::TokenKind::EnumOpen };
-    ["|]"] => { $crate::parser::tokens::TokenKind::EnumClose };
-    ['"'] => { $crate::parser::tokens::TokenKind::DoubleQuote };
-}
-
-pub(crate) use T;
 
 impl TokenKind {
     pub(crate) fn of(token: &Token<'_>) -> TokenKind {
@@ -203,210 +163,28 @@ impl TokenKind {
         match token {
             Token::Normal(token) => match token {
                 NormalToken::Identifier(_) => K::Identifier,
-                NormalToken::Or => K::Or,
-                NormalToken::As => K::As,
-                NormalToken::Include => K::Include,
                 NormalToken::DecNumLiteral(_)
                 | NormalToken::HexNumLiteral(_)
                 | NormalToken::OctNumLiteral(_)
                 | NormalToken::BinNumLiteral(_) => K::NumLiteral,
                 NormalToken::RawEnumTag(_) => K::RawEnumTag,
                 NormalToken::StrEnumTagBegin => K::StrEnumTagBegin,
-                NormalToken::Dyn => K::Dyn,
-                NormalToken::Number => K::NumberType,
-                NormalToken::Bool => K::BoolType,
-                NormalToken::String => K::StringType,
-                NormalToken::Array => K::ArrayType,
-                NormalToken::If => K::If,
-                NormalToken::Then => K::Then,
-                NormalToken::Else => K::Else,
-                NormalToken::Forall => K::Forall,
-                NormalToken::In => K::In,
-                NormalToken::Let => K::Let,
-                NormalToken::Rec => K::Rec,
-                NormalToken::Match => K::Match,
-                NormalToken::Null => K::Null,
-                NormalToken::True => K::True,
-                NormalToken::False => K::False,
-                NormalToken::Fun => K::Fun,
-                NormalToken::Import => K::Import,
-                NormalToken::Default => K::Default,
-                NormalToken::Doc => K::Doc,
-                NormalToken::Optional => K::Optional,
-                NormalToken::Priority => K::Priority,
-                NormalToken::Force => K::Force,
-                NormalToken::NotExported => K::NotExported,
-                NormalToken::QuestionMark => K::QuestionMark,
-                NormalToken::Comma => K::Comma,
-                NormalToken::Semicolon => K::Semicolon,
-                NormalToken::Colon => K::Colon,
-                NormalToken::Dollar => K::Dollar,
-                NormalToken::Equals => K::Equals,
-                NormalToken::NotEquals => K::NotEquals,
-                NormalToken::Ampersand => K::Ampersand,
-                NormalToken::Dot => K::Dot,
-                NormalToken::DoubleQuote => K::DoubleQuote,
-                NormalToken::Plus => K::Plus,
-                NormalToken::Minus => K::Minus,
-                NormalToken::Times => K::Times,
-                NormalToken::Div => K::Div,
-                NormalToken::Percent => K::Percent,
-                NormalToken::DoublePlus => K::DoublePlus,
-                NormalToken::DoubleEq => K::DoubleEq,
-                NormalToken::At => K::At,
-                NormalToken::DoubleAnd => K::DoubleAnd,
-                NormalToken::DoublePipe => K::DoublePipe,
-                NormalToken::Bang => K::Bang,
-                NormalToken::Ellipsis => K::Ellipsis,
-                NormalToken::Pipe => K::Pipe,
-                NormalToken::RightPipe => K::RightPipe,
-                NormalToken::SimpleArrow => K::SimpleArrow,
-                NormalToken::DoubleArrow => K::DoubleArrow,
-                NormalToken::Underscore => K::Underscore,
                 NormalToken::MultiStringStart(_) => K::MultiStringStart,
                 NormalToken::SymbolicStringStart(_) => K::SymbolicStringStart,
-                NormalToken::LBrace => K::LBrace,
-                NormalToken::RBrace => K::RBrace,
-                NormalToken::LBracket => K::LBracket,
-                NormalToken::RBracket => K::RBracket,
-                NormalToken::LParen => K::LParen,
-                NormalToken::RParen => K::RParen,
-                NormalToken::LAngleBracket => K::LessThan,
-                NormalToken::LessOrEq => K::LessOrEq,
-                NormalToken::RAngleBracket => K::GreaterThan,
-                NormalToken::GreaterOrEq => K::GreaterOrEq,
-                NormalToken::EnumOpen => K::EnumOpen,
-                NormalToken::EnumClose => K::EnumClose,
-                // Never emitted by the lexer (it turns them into errors or skips them).
-                NormalToken::Error | NormalToken::LineComment => K::Unexpected,
-                // Everything else is a primitive operator.
-                other => {
-                    if primop_syntax(other).is_some() {
-                        K::PrimOp
-                    } else {
-                        K::Unexpected
-                    }
-                }
+                token => match K::of_spelled(token) {
+                    Some(kind) => kind,
+                    None if primop_syntax(token).is_some() => K::PrimOp,
+                    None => K::Unexpected,
+                },
             },
-            Token::Str(token) => match token {
-                StringToken::Literal(_) => K::StrLiteral,
-                StringToken::EscapedChar(_) => K::StrEscapedChar,
-                StringToken::Interpolation => K::StrInterpolation,
-                // Never emitted by the lexer: they are converted to other tokens or errors.
-                StringToken::Error
-                | StringToken::DoubleQuote
-                | StringToken::EscapedAscii(_)
-                | StringToken::EscapedUnicode(_) => K::Unexpected,
-            },
-            Token::MultiStr(token) => match token {
-                MultiStringToken::Literal(_) => K::MultiStrLiteral,
-                MultiStringToken::Interpolation => K::MultiStrInterpolation,
-                MultiStringToken::End => K::MultiStrEnd,
-                // Never emitted by the lexer: they are converted to other tokens or errors.
-                MultiStringToken::Error
-                | MultiStringToken::CandidateEnd(_)
-                | MultiStringToken::CandidateInterpolation(_)
-                | MultiStringToken::QuotesCandidateInterpolation(_) => K::Unexpected,
-            },
+            Token::Str(StringToken::Literal(_) | StringToken::EscapedChar(_))
+            | Token::MultiStr(MultiStringToken::Literal(_)) => K::StrLiteral,
+            Token::Str(StringToken::Interpolation)
+            | Token::MultiStr(MultiStringToken::Interpolation) => K::Interpolation,
+            Token::MultiStr(MultiStringToken::End) => K::MultiStrEnd,
+            // The lexer converts the other string tokens to one of the above, or to an error.
+            Token::Str(_) | Token::MultiStr(_) => K::Unexpected,
         }
-    }
-}
-
-impl TokenKind {
-    /// A short description of the token kind, for error messages: a quoted token, or a phrase
-    /// such as `identifier`.
-    pub(crate) fn description(self) -> &'static str {
-        use TokenKind as K;
-
-        match self {
-            K::Identifier => "identifier",
-            K::Or => "`or`",
-            K::As => "`as`",
-            K::Include => "`include`",
-            K::NumLiteral => "number literal",
-            K::RawEnumTag | K::StrEnumTagBegin => "enum tag",
-            K::Dyn => "`Dyn`",
-            K::NumberType => "`Number`",
-            K::BoolType => "`Bool`",
-            K::StringType => "`String`",
-            K::ArrayType => "`Array`",
-            K::If => "`if`",
-            K::Then => "`then`",
-            K::Else => "`else`",
-            K::Forall => "`forall`",
-            K::In => "`in`",
-            K::Let => "`let`",
-            K::Rec => "`rec`",
-            K::Match => "`match`",
-            K::Null => "`null`",
-            K::True => "`true`",
-            K::False => "`false`",
-            K::Fun => "`fun`",
-            K::Import => "`import`",
-            K::Default => "`default`",
-            K::Doc => "`doc`",
-            K::Optional => "`optional`",
-            K::Priority => "`priority`",
-            K::Force => "`force`",
-            K::NotExported => "`not_exported`",
-            K::QuestionMark => "`?`",
-            K::Comma => "`,`",
-            K::Semicolon => "`;`",
-            K::Colon => "`:`",
-            K::Dollar => "`$`",
-            K::Equals => "`=`",
-            K::NotEquals => "`!=`",
-            K::Ampersand => "`&`",
-            K::Dot => "`.`",
-            K::Plus => "`+`",
-            K::Minus => "`-`",
-            K::Times => "`*`",
-            K::Div => "`/`",
-            K::Percent => "`%`",
-            K::DoublePlus => "`++`",
-            K::DoubleEq => "`==`",
-            K::At => "`@`",
-            K::DoubleAnd => "`&&`",
-            K::DoublePipe => "`||`",
-            K::Bang => "`!`",
-            K::Ellipsis => "`..`",
-            K::Pipe => "`|`",
-            K::RightPipe => "`|>`",
-            K::SimpleArrow => "`->`",
-            K::DoubleArrow => "`=>`",
-            K::Underscore => "`_`",
-            K::LBrace => "`{`",
-            K::RBrace => "`}`",
-            K::LBracket => "`[`",
-            K::RBracket => "`]`",
-            K::LParen => "`(`",
-            K::RParen => "`)`",
-            K::LessThan => "`<`",
-            K::LessOrEq => "`<=`",
-            K::GreaterThan => "`>`",
-            K::GreaterOrEq => "`>=`",
-            K::EnumOpen => "`[|`",
-            K::EnumClose => "`|]`",
-            K::PrimOp => "primitive operator",
-            K::DoubleQuote => "`\"`",
-            K::MultiStringStart => "`m%\"`",
-            K::SymbolicStringStart => "symbolic string",
-            K::StrLiteral | K::MultiStrLiteral | K::StrEscapedChar => "string content",
-            K::StrInterpolation | K::MultiStrInterpolation => "`%{`",
-            K::MultiStrEnd => "`\"%`",
-            K::Unexpected => "unexpected token",
-            K::LexError => "invalid token",
-            K::Eof => "end of input",
-        }
-    }
-
-    /// All the token kinds, in declaration order.
-    fn all() -> impl Iterator<Item = TokenKind> {
-        (0..=TokenKind::Eof as u8).map(|idx| {
-            // SAFETY: `TokenKind` is `repr(u8)` with implicit discriminants, which are
-            // contiguous from `0` to `TokenKind::Eof`.
-            unsafe { std::mem::transmute::<u8, TokenKind>(idx) }
-        })
     }
 }
 
@@ -471,7 +249,10 @@ impl TokenSet {
 
     /// The token kinds of the set, in declaration order.
     pub(crate) fn iter(self) -> impl Iterator<Item = TokenKind> {
-        TokenKind::all().filter(move |kind| self.contains(*kind))
+        TokenKind::ALL
+            .iter()
+            .copied()
+            .filter(move |kind| self.contains(*kind))
     }
 }
 

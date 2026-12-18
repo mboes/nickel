@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::{
-    List, PResult, Parser, Progress,
+    List, PResult, Parser,
     expr::{EXTENDED_IDENT, STRING_START},
     tokens::{T, TokenKind as K},
 };
@@ -28,7 +28,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     pub(super) fn uni_record(&mut self) -> PResult<UniRecord<'ast>> {
         let (decls, pos_ellipsis, tail) = self.delimited(T!['{'], T!['}'], |p| {
             let (decls, ellipsis) = p.list_with_tail(
-                List::RecordFields,
+                List::RECORD_FIELDS,
                 Self::record_field,
                 Self::record_ellipsis,
             )?;
@@ -107,45 +107,42 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         // identifier, which is what we want.
         let mut defs_seen: HashSet<LocIdent> = HashSet::new();
         let mut includes_seen: HashSet<LocIdent> = HashSet::new();
-        let mut errors = Vec::new();
 
-        let mut handle_include = |include: Include<'ast>| {
-            if let Some(prev_id) = includes_seen.get(&include.ident) {
-                errors.push(ParseError::MultipleFieldDecls {
-                    ident: include.ident.ident(),
-                    // unwrap(): positions are defined for freshly parsed identifiers.
-                    include_span: prev_id.pos.unwrap(),
-                    other_span: include.ident.pos.unwrap(),
-                });
-            } else {
-                includes_seen.insert(include.ident);
-                includes.push(include);
-            }
-        };
+        let multiple_decls =
+            |include: &LocIdent, other: &LocIdent| ParseError::MultipleFieldDecls {
+                ident: include.ident(),
+                // unwrap(): positions are defined for freshly parsed identifiers.
+                include_span: include.pos.unwrap(),
+                other_span: other.pos.unwrap(),
+            };
 
         for decl in decls {
-            match decl {
+            let new_includes = match decl {
                 FieldDecl::Def(field_def) => {
                     defs_seen.extend(field_def.root_as_ident());
                     fields.push(field_def);
+                    continue;
                 }
-                FieldDecl::Include(include) => handle_include(include),
-                FieldDecl::IncludeList(list) => list.into_iter().for_each(&mut handle_include),
+                FieldDecl::Include(include) => vec![include],
+                FieldDecl::IncludeList(list) => list,
+            };
+
+            for include in new_includes {
+                if let Some(previous) = includes_seen.get(&include.ident) {
+                    self.report_semantic(multiple_decls(previous, &include.ident));
+                } else {
+                    includes_seen.insert(include.ident);
+                    includes.push(include);
+                }
             }
         }
 
-        for error in errors {
-            self.report_semantic(error);
-        }
+        let conflict = includes
+            .iter()
+            .find_map(|include| Some((&include.ident, defs_seen.get(&include.ident)?)));
 
-        if let Some(id) = defs_seen.intersection(&includes_seen).next() {
-            self.report_semantic(ParseError::MultipleFieldDecls {
-                ident: id.ident(),
-                // unwrap(): the identifier is in both sets since it's in the intersection, and
-                // positions are defined for freshly parsed identifiers.
-                include_span: includes_seen.get(id).unwrap().pos.unwrap(),
-                other_span: defs_seen.get(id).unwrap().pos.unwrap(),
-            });
+        if let Some((include, def)) = conflict {
+            self.report_semantic(multiple_decls(include, def));
         }
 
         (fields, includes)
@@ -171,7 +168,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         // record starting with `_` is an incomplete dictionary type.
         if self.peek() == T![_] {
             self.bump(T![_]);
-            self.expecting([T![:], T![|]].into());
+            self.expecting([T![:], T![|]]);
             return Err(self.unexpected());
         }
 
@@ -180,7 +177,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 T!['['] => {
                     self.bump(T![include]);
                     let idents = self.delimited(T!['['], T![']'], |p| {
-                        p.list(List::Includes, Self::extended_ident)
+                        p.list(List::INCLUDES, Self::extended_ident)
                     })?;
 
                     let list = idents
@@ -249,8 +246,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     fn field_path_elem(&mut self) -> PResult<FieldPathElem<'ast>> {
         if self.at_any(STRING_START) {
-            let (node, pos) = self.spanned(Self::string_chunks)?;
-            Ok(FieldPathElem::expr(node.spanned(pos)))
+            Ok(FieldPathElem::expr(self.string()?))
         } else {
             Ok(FieldPathElem::Ident(self.extended_ident()?))
         }
@@ -291,18 +287,17 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// A series of let-binding annotations: types, contracts and documentation.
     pub(super) fn let_annot(&mut self) -> PResult<Option<LetMetadata<'ast>>> {
         self.combined(|p| {
+            let mut metadata = LetMetadata::default();
+
             if p.eat_pair(T![|], T![doc]) {
-                let doc = p.static_string()?;
-                Ok(Some(LetMetadata {
-                    doc: Some(p.alloc.alloc_str(&doc)),
-                    ..Default::default()
-                }))
+                metadata.doc = Some(p.doc()?);
+            } else if let Some(annotation) = p.type_annot_atom(true)? {
+                metadata.annotation = annotation;
             } else {
-                Ok(p.type_annot_atom(true)?.map(|annotation| LetMetadata {
-                    annotation,
-                    ..Default::default()
-                }))
+                return Ok(None);
             }
+
+            Ok(Some(metadata))
         })
     }
 
@@ -314,79 +309,60 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// A single field annotation, if present.
     fn field_annot_atom(&mut self, fixed: bool) -> PResult<Option<FieldMetadata<'ast>>> {
-        let metadata = if self.eat_pair(T![|], T![doc]) {
-            let doc = self.static_string()?;
-
-            FieldMetadata::from(LetMetadata {
-                doc: Some(self.alloc.alloc_str(&doc)),
-                ..Default::default()
-            })
-        } else if self.eat_pair(T![|], T![default]) {
-            FieldMetadata {
-                priority: MergePriority::Bottom,
-                ..Default::default()
-            }
-        } else if self.eat_pair(T![|], T![force]) {
-            FieldMetadata {
-                priority: MergePriority::Top,
-                ..Default::default()
-            }
-        } else if self.eat_pair(T![|], T![priority]) {
-            FieldMetadata {
-                priority: MergePriority::Numeral(self.signed_number()?),
-                ..Default::default()
-            }
-        } else if self.eat_pair(T![|], T![optional]) {
-            FieldMetadata {
-                opt: true,
-                ..Default::default()
-            }
-        } else if self.eat_pair(T![|], T![not_exported]) {
-            FieldMetadata {
-                not_exported: true,
-                ..Default::default()
-            }
-        } else if self.at(T![|]) || self.at(T![:]) {
-            // unwrap(): we've just checked that the current token is `|` or `:`.
-            let annotation = self.type_annot_atom(fixed)?.unwrap();
-
-            FieldMetadata::from(LetMetadata {
-                annotation,
-                ..Default::default()
-            })
-        } else {
+        if !self.at_any([T![|], T![:]]) {
             return Ok(None);
-        };
+        }
+
+        let mut metadata = FieldMetadata::default();
+
+        if self.eat_pair(T![|], T![doc]) {
+            metadata.doc = Some(self.doc()?);
+        } else if self.eat_pair(T![|], T![default]) {
+            metadata.priority = MergePriority::Bottom;
+        } else if self.eat_pair(T![|], T![force]) {
+            metadata.priority = MergePriority::Top;
+        } else if self.eat_pair(T![|], T![priority]) {
+            metadata.priority = MergePriority::Numeral(self.signed_number()?);
+        } else if self.eat_pair(T![|], T![optional]) {
+            metadata.opt = true;
+        } else if self.eat_pair(T![|], T![not_exported]) {
+            metadata.not_exported = true;
+        } else {
+            metadata.annotation = self.type_annot_atom(fixed)?.unwrap_or_default();
+        }
 
         Ok(Some(metadata))
     }
 
+    /// The string following `| doc`.
+    fn doc(&mut self) -> PResult<&'ast str> {
+        let doc = self.static_string()?;
+        Ok(self.alloc.alloc_str(&doc))
+    }
+
     /// `| <type>` or `: <type>`, a contract or type annotation, if present.
     fn type_annot_atom(&mut self, fixed: bool) -> PResult<Option<Annotation<'ast>>> {
-        let is_contract = match self.peek() {
-            T![|] => true,
-            T![:] => false,
-            _ => return Ok(None),
-        };
+        let kind = self.peek();
 
-        self.bump_any();
+        if !matches!(kind, T![|] | T![:]) {
+            return Ok(None);
+        }
+
+        self.bump(kind);
         let typ = if fixed {
             self.fixed_type()?
         } else {
             self.typ()?
         };
 
-        Ok(Some(if is_contract {
-            Annotation {
-                contracts: self.alloc.alloc_singleton(typ),
-                ..Default::default()
-            }
+        let mut annotation = Annotation::default();
+        if kind == T![:] {
+            annotation.typ = Some(typ);
         } else {
-            Annotation {
-                typ: Some(typ),
-                ..Default::default()
-            }
-        }))
+            annotation.contracts = self.alloc.alloc_singleton(typ);
+        }
+
+        Ok(Some(annotation))
     }
 
     /// Parse annotations with `atom` until it returns `None`, and combine them.
@@ -395,17 +371,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         mut atom: impl FnMut(&mut Self) -> PResult<Option<M>>,
     ) -> PResult<Option<M>> {
         let mut result: Option<M> = None;
-        let mut progress = Progress::default();
 
-        loop {
-            progress.check(self);
-
-            let Some(next) = atom(self)? else {
-                return Ok(result);
-            };
-
+        while let Some(next) = atom(self)? {
             result = Some(M::combine(self.alloc, result.unwrap_or_default(), next));
         }
+
+        Ok(result)
     }
 
     /// A number literal, possibly preceded by `-`.

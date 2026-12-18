@@ -59,37 +59,15 @@ impl Ctx {
 }
 
 /// Tokens that start a pattern.
+#[rustfmt::skip]
 pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
-    T!['{'],
-    T!['['],
-    T!['('],
-    T![_],
-    K::RawEnumTag,
-    K::StrEnumTagBegin,
-    T![true],
-    T![false],
-    T![null],
-    T![-],
-    K::NumLiteral,
-    T!['"'],
+    T!['{'], T!['['], T!['('], T![_], K::RawEnumTag, K::StrEnumTagBegin, T![true], T![false],
+    T![null], T![-], K::NumLiteral, T!['"'],
 ]));
 
 /// Tokens that start the argument of an unparenthesized enum variant pattern, without an alias.
-const ENUM_ARG_START: TokenSet = TokenSet::new(&[
-    K::Identifier,
-    T!['{'],
-    T!['['],
-    T!['('],
-    T![_],
-    K::RawEnumTag,
-    K::StrEnumTagBegin,
-    T![true],
-    T![false],
-    T![null],
-    T![-],
-    K::NumLiteral,
-    T!['"'],
-]);
+const ENUM_ARG_START: TokenSet =
+    PATTERN_START.difference(TokenSet::new(&[T![or], T![as], T![include]]));
 
 /// The data of a pattern, together with what we need to know to decide how it combines with what
 /// follows.
@@ -313,14 +291,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let start = self.start();
 
         let data = match self.peek() {
-            T![true] => {
-                self.bump(T![true]);
-                ConstantPatternData::Bool(true)
-            }
-            T![false] => {
-                self.bump(T![false]);
-                ConstantPatternData::Bool(false)
-            }
+            T![true] | T![false] => ConstantPatternData::Bool(self.boolean()),
             T![null] => {
                 self.bump(T![null]);
                 ConstantPatternData::Null
@@ -346,7 +317,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['{'], T!['}'], |p| {
             p.list_with_tail(
-                List::RecordPatternFields,
+                List::RECORD_PATTERN_FIELDS,
                 Self::field_pattern,
                 Self::ellipsis,
             )
@@ -407,7 +378,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['['], T![']'], |p| {
-            p.list_with_tail(List::ArrayPatternElements, Self::pattern, Self::ellipsis)
+            p.list_with_tail(List::ARRAY_PATTERN_ELEMENTS, Self::pattern, Self::ellipsis)
         })?;
 
         Ok(ArrayPattern {

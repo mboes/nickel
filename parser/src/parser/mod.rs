@@ -26,7 +26,7 @@
 //!   be called at that token), while `expect(kind)` fails if the token is missing;
 //! - combinators take care of the bookkeeping: delimiters (`delimited`, `terminated`), recovery
 //!   points (`recovering`), comma-separated lists (`list`, see `List` for the table of all the
-//!   lists of the grammar), optional parts (`after`), positions (`spanned`) and conversions of
+//!   lists), optional parts (`after`), positions (`spanned`) and conversions of
 //!   uniterms (`as_term`, `as_type`);
 //! - building ASTs that takes more than a constructor is done by separate functions, outside the
 //!   parsing functions.
@@ -75,7 +75,7 @@ use std::{collections::VecDeque, convert::Infallible};
 
 use crate::{
     ErrorTolerantParser, ExtendedTerm,
-    ast::{Ast, AstAlloc, typ::Type},
+    ast::{Ast, AstAlloc, Node, typ::Type},
     error::{LexicalError, ParseError, ParseErrors},
     files::FileId,
     identifier::LocIdent,
@@ -111,8 +111,6 @@ pub(crate) struct Parser<'input, 'ast, 'a> {
     lexer_done: bool,
     /// The end of the last consumed token.
     prev_end: usize,
-    /// The number of tokens consumed so far (see [Progress]).
-    consumed: usize,
     /// The counter used to give unique identifiers to type wildcards `_`.
     next_wildcard_id: usize,
     /// The errors reported so far.
@@ -138,7 +136,6 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             lookahead: VecDeque::new(),
             lexer_done: false,
             prev_end: 0,
-            consumed: 0,
             next_wildcard_id: 0,
             errors: Vec::new(),
             last_error_at: None,
@@ -202,15 +199,15 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
 
     /// Whether the current token is in the given set. Records the set as expected (see
     /// [Self::at]).
-    fn at_any(&mut self, set: TokenSet) -> bool {
-        self.expected = self.expected.union(set);
-        let kind = self.peek();
-        set.contains(kind)
+    fn at_any(&mut self, set: impl Into<TokenSet>) -> bool {
+        let set = set.into();
+        self.expecting(set);
+        set.contains(self.peek())
     }
 
     /// Record a set of token kinds as expected at the current position, for error messages.
-    fn expecting(&mut self, set: TokenSet) {
-        self.expected = self.expected.union(set);
+    fn expecting(&mut self, set: impl Into<TokenSet>) {
+        self.expected = self.expected.union(set.into());
     }
 
     /// The start offset of the current token. At the end of the input, the end of the last
@@ -249,7 +246,6 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             .pop_front()
             .expect("bump_any() called at the end of the input");
         self.prev_end = lexeme.end;
-        self.consumed += 1;
         self.expected = TokenSet::default();
         lexeme.token.expect("bump_any() called on a lexical error")
     }
@@ -285,14 +281,10 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     }
 
     /// Consume the current token if it is of the given kind. Otherwise, report an error and
-    /// continue as if the token was there. Returns whether the token was present.
-    fn expect_or_insert(&mut self, kind: TokenKind) -> bool {
-        if self.eat(kind) {
-            true
-        } else {
-            let error = self.unexpected();
-            self.report(error);
-            false
+    /// continue as if the token was there.
+    fn expect_or_insert(&mut self, kind: TokenKind) {
+        if !self.eat(kind) {
+            self.report_unexpected();
         }
     }
 
@@ -348,6 +340,12 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.errors.push(error);
     }
 
+    /// Report that the current token is unexpected (see [Self::report]).
+    fn report_unexpected(&mut self) {
+        let error = self.unexpected();
+        self.report(error);
+    }
+
     /// Report an error found after parsing a construct successfully, such as an invalid
     /// contract or a duplicate field. Contrary to syntax errors, these errors are always
     /// reported.
@@ -360,6 +358,12 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     fn semantic_error(&mut self, error: ParseError, pos: TermPos) -> Ast<'ast> {
         self.report_semantic(error.clone());
         self.alloc.parse_error(error).spanned(pos)
+    }
+
+    /// The result of building a node, after reporting the error if it failed. The node is then an
+    /// error node.
+    fn node_or_error(&mut self, node: Result<Node<'ast>, ParseError>) -> Node<'ast> {
+        node.unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node)
     }
 
     /// Enter a construct terminated by `closing`: a delimited construct, whose opening delimiter
@@ -380,11 +384,11 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     // test_err recover_list_separator
     // [1, 2 ; 3, 4]
 
-    /// After an element of a delimited list, consume the separator `sep` and return `true` if
-    /// the list continues. Return `false` at one of the tokens `ends` that end the list. On any
-    /// other token, report an error and skip to the next separator (or the end of the list).
-    fn list_separator(&mut self, sep: TokenKind, ends: TokenSet) -> bool {
-        if self.eat(sep) {
+    /// After an item of a list, consume the comma and return `true` if the list continues. Return
+    /// `false` at one of the tokens `ends` that end the list. On any other token, report an error
+    /// and skip to the next comma (or the end of the list).
+    fn list_separator(&mut self, ends: TokenSet) -> bool {
+        if self.eat(T![,]) {
             return true;
         }
 
@@ -392,10 +396,9 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             return false;
         }
 
-        let error = self.unexpected();
-        self.report(error);
+        self.report_unexpected();
         self.synchronize();
-        self.eat(sep)
+        self.eat(T![,])
     }
 
     // test_err recover_stray_closing_delimiter
@@ -412,66 +415,30 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     /// semicolon in a record or an enum type, or the end of the input. Delimited constructs are
     /// skipped as a whole, and stray terminators are skipped.
     fn synchronize(&mut self) {
-        const OPENING: TokenSet = TokenSet::new(&[
-            TokenKind::LParen,
-            TokenKind::LBracket,
-            TokenKind::LBrace,
-            TokenKind::EnumOpen,
-            TokenKind::StrInterpolation,
-            TokenKind::MultiStrInterpolation,
-        ]);
-        const CLOSING: TokenSet = TokenSet::new(&[
-            TokenKind::RParen,
-            TokenKind::RBracket,
-            TokenKind::RBrace,
-            TokenKind::EnumClose,
-        ]);
-        const KEYWORDS: TokenSet = TokenSet::new(&[
-            TokenKind::In,
-            TokenKind::Then,
-            TokenKind::Else,
-            TokenKind::DoubleArrow,
-        ]);
-
         // The closing delimiters of the constructs opened while skipping.
-        let mut skipped_delims = Vec::new();
+        let mut skipped: Vec<TokenKind> = Vec::new();
 
         loop {
             let kind = self.peek();
 
             match kind {
                 TokenKind::Eof | TokenKind::LexError => return,
-                _ if OPENING.contains(kind) => skipped_delims.push(match kind {
-                    TokenKind::LParen => TokenKind::RParen,
-                    TokenKind::LBracket => TokenKind::RBracket,
-                    TokenKind::EnumOpen => TokenKind::EnumClose,
-                    // `{`, `%{` and `m%{` are closed by `}`.
-                    _ => TokenKind::RBrace,
-                }),
-                _ if CLOSING.contains(kind) => {
-                    if let Some(pos) = skipped_delims.iter().rposition(|delim| *delim == kind) {
-                        skipped_delims.truncate(pos);
+                T!['('] => skipped.push(T![')']),
+                T!['['] => skipped.push(T![']']),
+                T!["[|"] => skipped.push(T!["|]"]),
+                T!['{'] | TokenKind::Interpolation => skipped.push(T!['}']),
+                T![')'] | T![']'] | T!["|]"] | T!['}'] => {
+                    if let Some(pos) = skipped.iter().rposition(|delim| *delim == kind) {
+                        skipped.truncate(pos);
                     } else if self.delims.contains(&kind) {
                         return;
                     }
                     // Otherwise, it's a stray closing delimiter.
                 }
-                TokenKind::Comma if skipped_delims.is_empty() => return,
-                TokenKind::Semicolon
-                    if skipped_delims.is_empty()
-                        && matches!(
-                            self.delims.last(),
-                            Some(TokenKind::RBrace | TokenKind::EnumClose)
-                        ) =>
-                {
-                    return;
-                }
-                _ if KEYWORDS.contains(kind)
-                    && skipped_delims.is_empty()
-                    && self.delims.contains(&kind) =>
-                {
-                    return;
-                }
+                _ if !skipped.is_empty() => (),
+                T![,] => return,
+                T![;] if matches!(self.delims.last(), Some(T!['}'] | T!["|]"])) => return,
+                T![in] | T![then] | T![else] | T![=>] if self.delims.contains(&kind) => return,
                 _ => (),
             }
 
@@ -575,23 +542,19 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         mut item: impl FnMut(&mut Self) -> PResult<T>,
         mut tail: impl FnMut(&mut Self) -> PResult<Option<U>>,
     ) -> PResult<(Vec<T>, Option<U>)> {
-        let ends = list.ends();
         let mut items = Vec::new();
-        let mut progress = Progress::default();
 
-        while !self.at_any(ends) {
-            progress.check(self);
-
+        while !self.at_any(list.ends) {
             if let Some(tail) = tail(self)? {
                 return Ok((items, Some(tail)));
             }
 
-            if list.recovers() {
+            if list.recovers {
                 if let Ok(item) = self.recovering(&mut item) {
                     items.push(item);
                 }
 
-                if !self.list_separator(T![,], ends) {
+                if !self.list_separator(list.ends) {
                     break;
                 }
             } else {
@@ -637,9 +600,12 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     // Entry points
     // ---------------------------------------------------------------------------------------
 
-    fn expect_eof(&mut self) -> PResult<()> {
+    /// Parse the whole input with `f`.
+    fn whole_input<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        let result = f(self)?;
+
         if self.at(TokenKind::Eof) {
-            Ok(())
+            Ok(result)
         } else {
             Err(self.unexpected())
         }
@@ -647,50 +613,30 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
 
     /// A term, which never fails: the remaining input after the term (if any) is reported as an
     /// error and ignored.
-    fn parse_term(&mut self) -> PResult<Ast<'ast>> {
+    fn term_to_eof(&mut self) -> Ast<'ast> {
         let term = self.term();
 
         if !self.at(TokenKind::Eof) {
-            let error = self.unexpected();
-            self.report(error);
+            self.report_unexpected();
         }
 
-        Ok(term)
+        term
     }
 
-    fn parse_extended_term(&mut self) -> PResult<ExtendedTerm<Ast<'ast>>> {
-        let result = self.extended_term()?;
-        self.expect_eof()?;
-        Ok(result)
-    }
-
-    fn parse_fixed_type(&mut self) -> PResult<Type<'ast>> {
-        let typ = self.fixed_type()?;
-        self.expect_eof()?;
-        Ok(typ)
-    }
-
-    fn parse_static_field_path(&mut self) -> PResult<Vec<LocIdent>> {
+    /// `<static field path> = <term>`. Also returns the span of the term.
+    fn cli_field_assignment(&mut self) -> PResult<(Vec<LocIdent>, Ast<'ast>, RawSpan)> {
         let path = self.static_field_path()?;
-        self.expect_eof()?;
-        Ok(path)
-    }
-
-    fn parse_cli_field_assignment(&mut self) -> PResult<(Vec<LocIdent>, Ast<'ast>, RawSpan)> {
-        let path = self.static_field_path()?;
-        self.expect(TokenKind::Equals)?;
+        self.expect(T![=])?;
         let start = self.start();
         let value = self.term();
-        let span = self.span_from(start);
-        self.expect_eof()?;
 
-        Ok((path, value, span))
+        Ok((path, value, self.span_from(start)))
     }
 }
 
 /// Generate a parser type for an entry point, implementing [ErrorTolerantParser].
 macro_rules! entry_point {
-    ($(#[$attr:meta])* $name:ident, $output:ty, $method:ident) => {
+    ($(#[$attr:meta])* $name:ident, $output:ty, $parse:expr) => {
         $(#[$attr])*
         #[derive(Clone, Copy, Debug, Default)]
         pub struct $name;
@@ -710,7 +656,8 @@ macro_rules! entry_point {
             ) -> Result<($output, ParseErrors), ParseError> {
                 let mut lexer = lexer;
                 let mut parser = Parser::new(alloc, file_id, &mut lexer);
-                let value = parser.$method()?;
+                let parse: fn(&mut Parser<'_, 'ast, '_>) -> PResult<$output> = $parse;
+                let value = parse(&mut parser)?;
                 Ok((value, ParseErrors::new(parser.errors)))
             }
 
@@ -734,99 +681,64 @@ entry_point!(
     /// Parses a Nickel term (the content of a Nickel file).
     TermParser,
     Ast<'ast>,
-    parse_term
+    |p| Ok(p.term_to_eof())
 );
 entry_point!(
     /// Parses a REPL input: a term or a top-level let-binding without `in`.
     ExtendedTermParser,
     ExtendedTerm<Ast<'ast>>,
-    parse_extended_term
+    |p| p.whole_input(Parser::extended_term)
 );
 entry_point!(
     /// Parses a type, fixing its type variables (see `FixTypeVars` in the `uniterm` module).
     FixedTypeParser,
     Type<'ast>,
-    parse_fixed_type
+    |p| p.whole_input(Parser::fixed_type)
 );
 entry_point!(
     /// Parses a field path without interpolation, such as `foo.bar."baz qux"`.
     StaticFieldPathParser,
     Vec<LocIdent>,
-    parse_static_field_path
+    |p| p.whole_input(Parser::static_field_path)
 );
 entry_point!(
     /// Parses a field assignment given on the command line, such as `foo.bar=1 + 1`. Returns the
     /// path, the value and the span of the value.
     CliFieldAssignmentParser,
     (Vec<LocIdent>, Ast<'ast>, RawSpan),
-    parse_cli_field_assignment
+    |p| p.whole_input(Parser::cli_field_assignment)
 );
 
-/// The position of a lexical error.
-/// The comma-separated lists of the grammar, which all accept a trailing comma (see
-/// [Parser::list]).
-#[derive(Clone, Copy, Debug)]
-enum List {
-    /// `match { <branch>,* }`.
-    MatchBranches,
-    /// `[ <term>,* ]`.
-    ArrayElements,
-    /// `[| <enum row>,* [; <tail>] |]`.
-    EnumRows,
-    /// `{ <field decl>,* [..] [; <tail>] }`.
-    RecordFields,
-    /// `include [ <ident>,* ]`.
-    Includes,
-    /// `{ <field pattern>,* [.. [<ident>]] }`.
-    RecordPatternFields,
-    /// `[ <pattern>,* [.. [<ident>]] ]`.
-    ArrayPatternElements,
-}
-
-impl List {
+/// A comma-separated list of the grammar, which may have a trailing comma (see [Parser::list]).
+#[derive(Clone, Copy)]
+struct List {
     /// The tokens that end the list, which aren't consumed: the closing delimiter, and what may
     /// follow the last item.
-    fn ends(self) -> TokenSet {
-        match self {
-            List::MatchBranches | List::RecordPatternFields => T!['}'].into(),
-            List::ArrayElements | List::Includes | List::ArrayPatternElements => T![']'].into(),
-            List::EnumRows => [T!["|]"], T![;]].into(),
-            List::RecordFields => [T!['}'], T![;]].into(),
-        }
-    }
+    ends: TokenSet,
+    /// Whether the items are recovery points. In such a list, a broken item is reported and
+    /// dropped (unless the item handles the error itself), and a missing comma is reported and
+    /// skipped (see [Parser::list_separator]). Otherwise, errors propagate to the enclosing
+    /// recovery point, and a missing comma ends the list.
+    recovers: bool,
+}
 
-    /// Whether the items of the list are recovery points. In such a list, a broken item is
-    /// reported and dropped (unless the item handles the error itself), and a missing comma is
-    /// reported and skipped (see [Parser::list_separator]). Otherwise, errors propagate to the
-    /// enclosing recovery point, and a missing comma ends the list.
-    ///
-    /// Patterns aren't recovery points: a broken pattern breaks the construct that contains it.
-    fn recovers(self) -> bool {
-        match self {
-            List::MatchBranches | List::ArrayElements | List::EnumRows | List::RecordFields => true,
-            List::Includes | List::RecordPatternFields | List::ArrayPatternElements => false,
-        }
+#[rustfmt::skip]
+impl List {
+    const MATCH_BRANCHES: List = List::new(&[T!['}']], true);
+    const ARRAY_ELEMENTS: List = List::new(&[T![']']], true);
+    const ENUM_ROWS: List = List::new(&[T!["|]"], T![;]], true);
+    const RECORD_FIELDS: List = List::new(&[T!['}'], T![;]], true);
+    const INCLUDES: List = List::new(&[T![']']], false);
+    // A broken pattern breaks the construct that contains it.
+    const RECORD_PATTERN_FIELDS: List = List::new(&[T!['}']], false);
+    const ARRAY_PATTERN_ELEMENTS: List = List::new(&[T![']']], false);
+
+    const fn new(ends: &[TokenKind], recovers: bool) -> List {
+        List { ends: TokenSet::new(ends), recovers }
     }
 }
 
-/// A guard against loops that don't consume anything, which would loop forever (as in Ruff's
-/// parser). Call [Progress::check] at the start of each iteration: in debug builds, it panics if
-/// no token was consumed since the previous iteration.
-#[derive(Default)]
-struct Progress(Option<usize>);
-
-impl Progress {
-    fn check(&mut self, parser: &Parser<'_, '_, '_>) {
-        debug_assert_ne!(
-            self.0,
-            Some(parser.consumed),
-            "the parser is stuck in a loop at offset {}",
-            parser.prev_end
-        );
-        self.0 = Some(parser.consumed);
-    }
-}
-
+/// The position of a lexical error.
 fn lexical_error_offset(error: &LexicalError) -> usize {
     match error {
         LexicalError::UnmatchedCloseBrace(offset)
@@ -847,11 +759,10 @@ fn describe_expected(mut set: TokenSet) -> Vec<String> {
 
     /// Tokens that continue an expression: application arguments, operators, field accesses and
     /// annotations.
-    const CONTINUATION: TokenSet = ATOM_START.union(BINARY_OPERATORS).union(TokenSet::new(&[
-        TokenKind::Dot,
-        TokenKind::Pipe,
-        TokenKind::Colon,
-    ]));
+    const CONTINUATION: TokenSet =
+        ATOM_START
+            .union(BINARY_OPERATORS)
+            .union(TokenSet::new(&[T![.], T![|], T![:]]));
 
     let mut result = Vec::new();
 
@@ -871,21 +782,17 @@ fn describe_expected(mut set: TokenSet) -> Vec<String> {
         set = rest;
     }
 
-    if set.contains_all(PATTERN_START) {
-        result.push("pattern");
-        set = set.difference(PATTERN_START);
-    }
-
-    // `or`, `as` and `include` are identifiers for users. Metadata keywords are also valid
-    // identifiers in some places, but they are an unlikely suggestion.
-    if set.contains_all(IDENT) {
-        result.push("identifier");
-        set = set.difference(EXTENDED_IDENT);
-    }
-
-    if set.contains_all(STRING_START) {
-        result.push("string");
-        set = set.difference(STRING_START);
+    for (category, tokens, described) in [
+        ("pattern", PATTERN_START, PATTERN_START),
+        // `or`, `as` and `include` are identifiers for users. Metadata keywords are also valid
+        // identifiers in some places, but they are an unlikely suggestion.
+        ("identifier", IDENT, EXTENDED_IDENT),
+        ("string", STRING_START, STRING_START),
+    ] {
+        if set.contains_all(tokens) {
+            result.push(category);
+            set = set.difference(described);
+        }
     }
 
     for kind in set.iter() {
