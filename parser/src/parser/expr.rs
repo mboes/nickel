@@ -42,7 +42,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///
     /// This is a recovery point: on error, the term is replaced by an error node.
     pub(super) fn term(&mut self) -> Ast<'ast> {
-        match self.recovering(|p| p.as_term(Self::uniterm)) {
+        match self.with_recursion(|p| p.recovering(|p| p.as_term(Self::uniterm))) {
             Ok(term) | Err(term) => term,
         }
     }
@@ -247,13 +247,13 @@ impl<'ast> Parser<'_, 'ast, '_> {
         let mut left: UniTerm = match self.peek() {
             T![-] if Prec::Neg <= limit => {
                 self.bump(T![-]);
-                let operand = self.as_term(|p| p.infix(Prec::Neg))?;
+                let operand = self.as_term(|p| p.operand(Prec::Neg))?;
                 let zero = self.alloc.number(Number::ZERO);
                 primop_app!(self.alloc, PrimOp::Sub, zero, operand).into()
             }
             T![!] if Prec::Not <= limit => {
                 self.bump(T![!]);
-                let operand = self.as_term(|p| p.infix(Prec::Not))?;
+                let operand = self.as_term(|p| p.operand(Prec::Not))?;
                 primop_app!(self.alloc, PrimOp::BoolNot, operand).into()
             }
             _ => self.applicative()?,
@@ -272,18 +272,25 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 Infix::Term(op) => {
                     let left = self.convert_to_term(left, start);
                     self.bump(INFIX_OPERATOR);
-                    let right = self.as_term(|p| p.infix(prec))?;
+                    let right = self.as_term(|p| p.operand(prec))?;
                     op.apply(self.alloc, left, right).into()
                 }
                 Infix::Arrow => {
                     let domain = self.convert_to_type(left, start);
                     self.bump(INFIX_OPERATOR);
-                    let codomain = self.as_type(|p| p.infix(prec))?;
+                    let codomain = self.as_type(|p| p.operand(prec))?;
                     let (domain, codomain) = (self.alloc.alloc(domain), self.alloc.alloc(codomain));
                     Type::from(TypeF::Arrow(domain, codomain)).into()
                 }
             };
         }
+    }
+
+    /// `operand(limit) = infix(limit)`
+    ///
+    /// An operand that is parsed recursively.
+    fn operand(&mut self, limit: Prec) -> PResult<UniTerm<'ast>> {
+        self.with_recursion(|p| p.infix(limit))
     }
 
     // ---------------------------------------------------------------------------------------

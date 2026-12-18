@@ -99,6 +99,12 @@
 //! constructs that end there tend to complain. After a lexical error, the lexer stops, and no
 //! further error is reported.
 //!
+//! # Nesting
+//!
+//! The parser recurses on nested constructs, but has no nesting limit: it allocates more stack when
+//! needed (see `Parser::with_recursion`). A rule that adds a new way to recurse must take part in
+//! this, and be added to `parser/tests/nesting.rs`.
+//!
 //! # Positions
 //!
 //! Positions are attached in very specific places, inherited from the LALRPOP grammar (mostly

@@ -57,7 +57,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
             vars.push(self.ident()?);
         }
 
-        let body = self.typ()?;
+        let body = self.with_recursion(Self::typ)?;
         Ok(mk_forall(self.alloc, vars, body))
     }
 

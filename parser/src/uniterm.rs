@@ -13,6 +13,7 @@ use crate::{
     identifier::{Ident, LocIdent},
     position::{RawSpan, TermPos},
     typ::{DictTypeFlavour, EnumRowsF, RecordRowsF, TypeF, VarKind},
+    utils::ensure_stack,
 };
 
 use std::{
@@ -757,7 +758,8 @@ impl<'ast> FixTypeVars<'ast> for Type<'ast> {
 
         let build_fixed = |new_type: TypeUnr<'ast>| -> Self { Type { typ: new_type, pos } };
 
-        match self.typ {
+        // Types can be arbitrarily nested.
+        ensure_stack(|| match self.typ {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
@@ -868,7 +870,7 @@ impl<'ast> FixTypeVars<'ast> for Type<'ast> {
                     build_fixed(TypeF::Record(rrows))
                 ))
             }
-        }
+        })
     }
 }
 
