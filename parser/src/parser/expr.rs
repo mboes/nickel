@@ -204,18 +204,16 @@ impl<'ast> Parser<'_, 'ast, '_> {
             return Ok(self.alloc.import_package(pkg.ident()));
         }
 
-        let start = self.start();
         let path = self.standard_static_string()?;
 
-        let import = if self.eat(T![as]) {
-            let tag_start = self.start();
+        if self.eat(T![as]) {
+            let start = self.start();
             let format = self.enum_tag()?;
-            mk_import_explicit(self.alloc, path, format, self.span_from(tag_start))
+            let import = mk_import_explicit(self.alloc, path, format, self.span_from(start));
+            Ok(self.node_or_error(import))
         } else {
-            mk_import_based_on_filename(self.alloc, path, self.span_from(start))
-        };
-
-        Ok(self.node_or_error(import))
+            Ok(mk_import_based_on_filename(self.alloc, path))
+        }
     }
 
     // ---------------------------------------------------------------------------------------

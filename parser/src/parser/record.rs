@@ -230,7 +230,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
     pub(super) fn static_field_path(&mut self) -> PResult<Vec<LocIdent>> {
         let start = self.start();
         let path = self.field_path()?;
-        let span = self.span_from(start);
 
         path.into_iter()
             .map(|elem| match elem {
@@ -243,7 +242,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 // actual interpolation.
                 FieldPathElem::Expr(expr) => Err(ParseError::InterpolationInStaticPath {
                     input: String::new(),
-                    path_elem_span: expr.pos.into_opt().unwrap_or(span),
+                    path_elem_span: expr.pos.into_opt().unwrap_or_else(|| self.span_from(start)),
                 }),
             })
             .collect()

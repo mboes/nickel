@@ -473,18 +473,14 @@ pub(crate) fn mk_enum_type<'ast>(
     TypeF::Enum(EnumRows(rows))
 }
 
-pub fn mk_import_based_on_filename(
-    alloc: &AstAlloc,
-    path: String,
-    _span: RawSpan,
-) -> Result<Node<'_>, ParseError> {
+pub fn mk_import_based_on_filename(alloc: &AstAlloc, path: String) -> Node<'_> {
     let path = OsString::from(path);
     let format: Option<InputFormat> = InputFormat::from_path(&path);
 
     // Fall back to InputFormat::Nickel in case of unknown filename extension for backwards compatibility.
     let format = format.unwrap_or_default();
 
-    Ok(alloc.import_path(path, format))
+    alloc.import_path(path, format)
 }
 
 pub fn mk_import_explicit(

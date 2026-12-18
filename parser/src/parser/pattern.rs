@@ -96,8 +96,12 @@ impl<'ast> Parser<'_, 'ast, '_> {
             None
         };
         let data = f(self)?;
-        let pos = self.pos_from(start);
-        Ok(Pattern { alias, data, pos })
+
+        Ok(Pattern {
+            alias,
+            data,
+            pos: self.pos_from(start),
+        })
     }
 
     /// `alias = ident "@"`
@@ -171,11 +175,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
         let start = self.start();
         let tag = self.enum_tag()?;
         let pattern = self.enum_arg()?;
-        let pos = self.pos_from(start);
+
         Ok(PatternData::Enum(self.alloc.alloc(EnumPattern {
             tag,
             pattern,
-            pos,
+            pos: self.pos_from(start),
         })))
     }
 

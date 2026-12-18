@@ -219,9 +219,8 @@ impl<'ast> EntryPoint<'ast, (Vec<LocIdent>, Ast<'ast>, RawSpan)> for CliFieldAss
         p.expect(T![=])?;
         let start = p.start();
         let value = p.term();
-        let span = p.span_from(start);
         p.expect_eof()?;
-        Ok((path, value, span))
+        Ok((path, value, p.span_from(start)))
     }
 }
 

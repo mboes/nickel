@@ -36,12 +36,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
     pub(super) fn fixed_type(&mut self) -> PResult<Type<'ast>> {
         let start = self.start();
         let typ = self.typ()?;
-        let span = self.span_from(start);
 
         // On error, we report the error and keep the type as it is.
         Ok(typ
             .clone()
-            .fix_type_vars(self.alloc, span)
+            .fix_type_vars(self.alloc, self.span_from(start))
             .unwrap_or_else(|error| {
                 self.report_semantic(error);
                 typ
