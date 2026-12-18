@@ -2,7 +2,7 @@
 
 use super::{
     PResult, Parser,
-    tokens::{ENUM_TAG_START, STRING_START, T, TokenKind as K},
+    tokens::{ENUM_TAG_START, STRING_START, T, TokenKind},
 };
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     utils::{mk_symbolic_string, strip_indent},
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// `string = string_chunks`, with its position.
     pub(super) fn string(&mut self) -> PResult<Ast<'ast>> {
         let (node, pos) = self.spanned(Self::string_chunks)?;
@@ -31,9 +31,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn string_chunks(&mut self) -> PResult<Node<'ast>> {
         let (end, symbolic_prefix) = match self.bump(STRING_START) {
             Token::Normal(NormalToken::DoubleQuote) => (T!['"'], None),
-            Token::Normal(NormalToken::MultiStringStart(_)) => (K::MultiStrEnd, None),
+            Token::Normal(NormalToken::MultiStringStart(_)) => (TokenKind::MultiStrEnd, None),
             Token::Normal(NormalToken::SymbolicStringStart(start)) => {
-                (K::MultiStrEnd, Some(start.prefix))
+                (TokenKind::MultiStrEnd, Some(start.prefix))
             }
             _ => unreachable!("not the start of a string"),
         };
@@ -42,18 +42,18 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         while !self.eat(end) {
             match self.peek() {
-                K::StrLiteral => chunks.push(StringChunk::Literal(self.chunk_literal())),
+                TokenKind::StrLiteral => chunks.push(StringChunk::Literal(self.chunk_literal())),
                 // test_err recover_interpolation
                 // "a %{ 1 + } b"
-                K::Interpolation => {
-                    self.bump(K::Interpolation);
+                TokenKind::Interpolation => {
+                    self.bump(TokenKind::Interpolation);
                     chunks.push(StringChunk::Expr(self.parse_term_until(T!['}']), 0));
                 }
                 _ => return Err(self.unexpected()),
             }
         }
 
-        if end == K::MultiStrEnd {
+        if end == TokenKind::MultiStrEnd {
             strip_indent(&mut chunks);
         }
 
@@ -70,8 +70,8 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let mut literal = String::new();
 
         // This isn't `at`, because "expected string content" wouldn't be a helpful suggestion.
-        while self.nth_at(0, K::StrLiteral) {
-            match self.bump(K::StrLiteral) {
+        while self.nth_at(0, TokenKind::StrLiteral) {
+            match self.bump(TokenKind::StrLiteral) {
                 Token::Str(StringToken::Literal(s))
                 | Token::MultiStr(MultiStringToken::Literal(s)) => literal.push_str(&s),
                 Token::Str(StringToken::EscapedChar(c)) => literal.push(c),
@@ -103,9 +103,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             return self.standard_static_string();
         }
 
-        self.expect(K::MultiStringStart)?;
+        self.expect(TokenKind::MultiStringStart)?;
         let literal = self.chunk_literal();
-        self.expect(K::MultiStrEnd)?;
+        self.expect(TokenKind::MultiStrEnd)?;
 
         let mut chunks = vec![StringChunk::<Ast<'ast>>::Literal(literal)];
         strip_indent(&mut chunks);

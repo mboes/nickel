@@ -23,17 +23,23 @@ pub(super) struct List {
 
 #[rustfmt::skip]
 impl List {
-    pub(super) const MATCH_BRANCHES: List = List::new(&[T!['}']], true);
-    pub(super) const ARRAY_ELEMENTS: List = List::new(&[T![']']], true);
-    pub(super) const ENUM_ROWS: List = List::new(&[T!["|]"], T![;]], true);
-    pub(super) const RECORD_FIELDS: List = List::new(&[T!['}'], T![;]], true);
-    pub(super) const INCLUDES: List = List::new(&[T![']']], false);
+    pub(super) const MATCH_BRANCHES: List = List::recovering(&[T!['}']]);
+    pub(super) const ARRAY_ELEMENTS: List = List::recovering(&[T![']']]);
+    pub(super) const ENUM_ROWS: List = List::recovering(&[T!["|]"], T![;]]);
+    pub(super) const RECORD_FIELDS: List = List::recovering(&[T!['}'], T![;]]);
+    pub(super) const INCLUDES: List = List::strict(&[T![']']]);
     // A broken pattern breaks the construct that contains it.
-    pub(super) const RECORD_PATTERN_FIELDS: List = List::new(&[T!['}']], false);
-    pub(super) const ARRAY_PATTERN_ELEMENTS: List = List::new(&[T![']']], false);
+    pub(super) const RECORD_PATTERN_FIELDS: List = List::strict(&[T!['}']]);
+    pub(super) const ARRAY_PATTERN_ELEMENTS: List = List::strict(&[T![']']]);
 
-    const fn new(ends: &[TokenKind], recovers: bool) -> List {
-        List { ends: TokenSet::new(ends), recovers }
+    /// A list whose items are recovery points.
+    const fn recovering(ends: &[TokenKind]) -> List {
+        List { ends: TokenSet::new(ends), recovers: true }
+    }
+
+    /// A list that is broken by a broken item.
+    const fn strict(ends: &[TokenKind]) -> List {
+        List { ends: TokenSet::new(ends), recovers: false }
     }
 }
 

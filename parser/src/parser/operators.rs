@@ -1,6 +1,6 @@
 //! The table of infix operators.
 
-use super::tokens::{T, TokenKind as K, TokenSet};
+use super::tokens::{T, TokenKind, TokenSet};
 
 use crate::{
     app,
@@ -49,7 +49,7 @@ use Infix::{Arrow, Term};
 
 /// The infix operators. Everything else about them is derived from this table.
 #[rustfmt::skip]
-const INFIX_OPERATORS: &[(K, Prec, Assoc, Infix)] = &[
+const INFIX_OPERATORS: &[(TokenKind, Prec, Assoc, Infix)] = &[
     (T![++], Prec::Concat,  Left,  Term(Strict(PrimOp::StringConcat))),
     (T![@],  Prec::Concat,  Left,  Term(Strict(PrimOp::ArrayConcat))),
     (T![*],  Prec::Mul,     Left,  Term(Strict(PrimOp::Mult))),
@@ -92,12 +92,12 @@ impl Infix {
     /// The operator of the given kind, with its precedence, if it can be used in the operand of an
     /// operator of precedence `limit`: it must bind tighter, or as tight if it's
     /// right-associative.
-    pub(super) fn within(limit: Prec, kind: K) -> Option<(Prec, Infix)> {
+    pub(super) fn within(limit: Prec, kind: TokenKind) -> Option<(Prec, Infix)> {
         let (prec, assoc, op) = Self::of(kind)?;
         (prec < limit || (prec == limit && assoc == Right)).then_some((prec, op))
     }
 
-    fn of(kind: K) -> Option<(Prec, Assoc, Infix)> {
+    fn of(kind: TokenKind) -> Option<(Prec, Assoc, Infix)> {
         // Most of the time, there is no operator: avoid searching the table.
         if !INFIX_OPERATOR.contains(kind) {
             return None;
@@ -139,7 +139,7 @@ impl BinOp {
 }
 
 /// The function that an operator of [CURRIED_OPERATOR] stands for when it's curried.
-pub(super) fn eta_expand_operator(kind: K, alloc: &AstAlloc, pos: TermPos) -> Node<'_> {
+pub(super) fn eta_expand_operator(kind: TokenKind, alloc: &AstAlloc, pos: TermPos) -> Node<'_> {
     match kind {
         T![.] => InfixOp(PrimOp::RecordGet).eta_expand(alloc, pos),
         T![!] => InfixOp(PrimOp::BoolNot).eta_expand(alloc, pos),

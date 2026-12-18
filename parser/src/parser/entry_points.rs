@@ -2,7 +2,7 @@
 
 use super::{
     PResult, Parser,
-    tokens::{T, TokenKind as K},
+    tokens::{T, TokenKind},
 };
 
 use crate::{
@@ -66,7 +66,7 @@ impl<'ast> EntryPoint<'ast, Ast<'ast>> for TermParser {
     fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<Ast<'ast>> {
         let term = p.term();
 
-        if !p.at(K::Eof) {
+        if !p.at(TokenKind::Eof) {
             p.report_unexpected();
         }
 
@@ -138,7 +138,7 @@ impl<'ast> EntryPoint<'ast, (Vec<LocIdent>, Ast<'ast>, RawSpan)> for CliFieldAss
 impl Parser<'_, '_, '_> {
     /// Check that the whole input was parsed.
     fn expect_eof(&mut self) -> PResult<()> {
-        if self.at(K::Eof) {
+        if self.at(TokenKind::Eof) {
             Ok(())
         } else {
             Err(self.unexpected())

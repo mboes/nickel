@@ -9,24 +9,22 @@ use crate::{
 /// (`%op% arg1 .. argn`), and which [PrimOp] it corresponds to.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum PrimOpSyntax {
-    /// `%op% <atom>`
-    Unary(PrimOp),
-    /// `%enum/embed% <ident> <atom>`
+    /// `"%op%" atom{n}`: an operator, with its arity `n`.
+    Prefix(PrimOp, usize),
+    /// `"%enum/embed%" ident atom`
     EnumEmbed,
-    /// `%eval_nix% <atom>`, only available with the `nix-experimental` feature.
+    /// `"%eval_nix%" atom`, only available with the `nix-experimental` feature.
     EvalNix,
-    /// `%op% <atom>{n}`, with `n >= 2`.
-    Nary(PrimOp, usize),
 }
 
 /// Return the syntax of a primitive operator token, or `None` if the token isn't a primitive
 /// operator (or is a reserved one which isn't available in the surface syntax).
 pub(super) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
-    use PrimOpSyntax::*;
     use RecordOpKind::{ConsiderAllFields, IgnoreEmptyOpt};
 
-    let unary = |op| Some(Unary(op));
-    let binary = |op| Some(Nary(op, 2));
+    let nary = |op, arity| Some(PrimOpSyntax::Prefix(op, arity));
+    let unary = |op| nary(op, 1);
+    let binary = |op| nary(op, 2);
 
     match token {
         // Unary operators
@@ -39,7 +37,7 @@ pub(super) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
         NormalToken::LabelGoCodom => unary(PrimOp::LabelGoCodom),
         NormalToken::LabelGoArray => unary(PrimOp::LabelGoArray),
         NormalToken::LabelGoDict => unary(PrimOp::LabelGoDict),
-        NormalToken::EnumEmbed => Some(EnumEmbed),
+        NormalToken::EnumEmbed => Some(PrimOpSyntax::EnumEmbed),
         NormalToken::ArrayMap => unary(PrimOp::ArrayMap),
         NormalToken::ArrayGen => unary(PrimOp::ArrayGen),
         NormalToken::RecordMap => unary(PrimOp::RecordMap),
@@ -68,7 +66,7 @@ pub(super) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
         NormalToken::RecordFreeze => unary(PrimOp::RecordFreeze),
         NormalToken::Trace => unary(PrimOp::Trace),
         NormalToken::LabelPushDiag => unary(PrimOp::LabelPushDiag),
-        NormalToken::EvalNix => Some(EvalNix),
+        NormalToken::EvalNix => Some(PrimOpSyntax::EvalNix),
         NormalToken::EnumGetArg => unary(PrimOp::EnumGetArg),
         NormalToken::EnumMakeVariant => unary(PrimOp::EnumMakeVariant),
         NormalToken::EnumIsVariant => unary(PrimOp::EnumIsVariant),
@@ -119,17 +117,45 @@ pub(super) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
         NormalToken::LabelLookupTypeVar => binary(PrimOp::LabelLookupTypeVar),
 
         // N-ary operators
-        NormalToken::StringReplace => Some(Nary(PrimOp::StringReplace, 3)),
-        NormalToken::StringReplaceRegex => Some(Nary(PrimOp::StringReplaceRegex, 3)),
-        NormalToken::StringSubstr => Some(Nary(PrimOp::StringSubstr, 3)),
-        NormalToken::RecordSealTail => Some(Nary(PrimOp::RecordSealTail, 4)),
-        NormalToken::RecordUnsealTail => Some(Nary(PrimOp::RecordUnsealTail, 3)),
-        NormalToken::LabelInsertTypeVar => Some(Nary(PrimOp::LabelInsertTypeVar, 3)),
-        NormalToken::ArraySlice => Some(Nary(PrimOp::ArraySlice, 3)),
-        NormalToken::RecordMergeContract => Some(Nary(PrimOp::MergeContract, 3)),
+        NormalToken::StringReplace => nary(PrimOp::StringReplace, 3),
+        NormalToken::StringReplaceRegex => nary(PrimOp::StringReplaceRegex, 3),
+        NormalToken::StringSubstr => nary(PrimOp::StringSubstr, 3),
+        NormalToken::RecordSealTail => nary(PrimOp::RecordSealTail, 4),
+        NormalToken::RecordUnsealTail => nary(PrimOp::RecordUnsealTail, 3),
+        NormalToken::LabelInsertTypeVar => nary(PrimOp::LabelInsertTypeVar, 3),
+        NormalToken::ArraySlice => nary(PrimOp::ArraySlice, 3),
+        NormalToken::RecordMergeContract => nary(PrimOp::MergeContract, 3),
 
         // Recursive priorities are disabled since 1.2.0: `%rec_force%` and `%rec_default%` are
         // lexed but not part of the grammar.
-        _ => None,
+        NormalToken::OpRecForce | NormalToken::OpRecDefault => None,
+
+        // The other tokens are listed, rather than matched by a wildcard, so that the compiler
+        // points here when a primitive operator is added to the lexer.
+        #[rustfmt::skip]
+        NormalToken::Error | NormalToken::Identifier(_) | NormalToken::DecNumLiteral(_) |
+        NormalToken::HexNumLiteral(_) | NormalToken::OctNumLiteral(_) |
+        NormalToken::BinNumLiteral(_) | NormalToken::RawEnumTag(_) |
+        NormalToken::StrEnumTagBegin | NormalToken::Dyn | NormalToken::Number |
+        NormalToken::Bool | NormalToken::String | NormalToken::Array | NormalToken::If |
+        NormalToken::Then | NormalToken::Else | NormalToken::Forall | NormalToken::In |
+        NormalToken::Let | NormalToken::Rec | NormalToken::Match | NormalToken::Null |
+        NormalToken::True | NormalToken::False | NormalToken::Or | NormalToken::As |
+        NormalToken::Include | NormalToken::QuestionMark | NormalToken::Comma |
+        NormalToken::Semicolon | NormalToken::Colon | NormalToken::Dollar | NormalToken::Equals |
+        NormalToken::NotEquals | NormalToken::Ampersand | NormalToken::Dot |
+        NormalToken::DoubleQuote | NormalToken::Plus | NormalToken::Minus | NormalToken::Times |
+        NormalToken::Div | NormalToken::Percent | NormalToken::DoublePlus |
+        NormalToken::DoubleEq | NormalToken::At | NormalToken::DoubleAnd |
+        NormalToken::DoublePipe | NormalToken::Bang | NormalToken::Ellipsis | NormalToken::Fun |
+        NormalToken::Import | NormalToken::Pipe | NormalToken::RightPipe |
+        NormalToken::SimpleArrow | NormalToken::DoubleArrow | NormalToken::Underscore |
+        NormalToken::MultiStringStart(_) | NormalToken::SymbolicStringStart(_) |
+        NormalToken::Default | NormalToken::Doc | NormalToken::Optional | NormalToken::Priority |
+        NormalToken::Force | NormalToken::NotExported | NormalToken::LBrace |
+        NormalToken::RBrace | NormalToken::LBracket | NormalToken::RBracket |
+        NormalToken::LParen | NormalToken::RParen | NormalToken::LAngleBracket |
+        NormalToken::LessOrEq | NormalToken::RAngleBracket | NormalToken::GreaterOrEq |
+        NormalToken::EnumOpen | NormalToken::EnumClose | NormalToken::LineComment => None,
     }
 }

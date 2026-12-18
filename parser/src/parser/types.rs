@@ -14,7 +14,7 @@ use crate::{
     utils::{mk_enum_type, mk_forall},
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// ```text
     /// typ = forall
     ///     | infix_expr
@@ -135,7 +135,8 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn enum_row(&mut self) -> PResult<EnumRow<'ast>> {
         let id = self.enum_tag()?;
         let typ = if self.at(ATOM_START) {
-            Some(self.alloc.alloc(self.as_type(Self::atom)?) as &_)
+            let typ: &Type = self.alloc.alloc(self.as_type(Self::atom)?);
+            Some(typ)
         } else {
             None
         };

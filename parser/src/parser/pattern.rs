@@ -69,7 +69,7 @@ use crate::{
     identifier::LocIdent,
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// `pattern = alias? or_pattern`
     ///
     /// A pattern in a let-binding, a match branch, or inside another pattern.

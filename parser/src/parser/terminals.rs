@@ -2,7 +2,7 @@
 
 use super::{
     PResult, Parser,
-    tokens::{BOOLEAN, EXTENDED_IDENT, IDENT, T, TokenKind as K, TokenSet},
+    tokens::{BOOLEAN, EXTENDED_IDENT, IDENT, T, TokenKind, TokenSet},
 };
 
 use crate::{
@@ -53,12 +53,16 @@ impl Parser<'_, '_, '_> {
 
     /// `boolean = "true" | "false"`
     pub(super) fn boolean(&mut self) -> bool {
-        matches!(self.bump(BOOLEAN), Token::Normal(NormalToken::True))
+        match self.bump(BOOLEAN) {
+            Token::Normal(NormalToken::True) => true,
+            Token::Normal(NormalToken::False) => false,
+            _ => unreachable!("not a boolean"),
+        }
     }
 
     /// `number_literal = NUM_LITERAL`
     pub(super) fn number_literal(&mut self) -> Number {
-        match self.bump(K::NumLiteral) {
+        match self.bump(TokenKind::NumLiteral) {
             Token::Normal(
                 NormalToken::DecNumLiteral(n)
                 | NormalToken::HexNumLiteral(n)
@@ -73,7 +77,7 @@ impl Parser<'_, '_, '_> {
     pub(super) fn signed_number(&mut self) -> PResult<Number> {
         let negative = self.eat(T![-]);
 
-        if !self.at(K::NumLiteral) {
+        if !self.at(TokenKind::NumLiteral) {
             return Err(self.unexpected());
         }
 

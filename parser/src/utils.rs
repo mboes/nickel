@@ -315,21 +315,15 @@ pub fn mk_let<'ast>(
     Ok(alloc.let_block(bindings, body, rec))
 }
 
-/// Build the value of a top-level let-binding, which must bind a single identifier and not be
-/// recursive. Its documentation is dropped.
-pub(crate) fn mk_toplevel_let<'ast>(
-    alloc: &'ast AstAlloc,
-    rec: bool,
-    bindings: &[LetBinding<'ast>],
-) -> Option<(LocIdent, Ast<'ast>)> {
-    if let [binding] = bindings
-        && let (PatternData::Any(id), None) = (&binding.pattern.data, binding.pattern.alias)
-        && !rec
-    {
-        let annotation = binding.metadata.annotation.clone();
-        Some((*id, annotation.attach_to_ast(alloc, binding.value.clone())))
-    } else {
-        None
+/// The identifier bound by the bindings of a `let`, if they can be a top-level let-binding: there
+/// must be a single binding, of a single identifier, which isn't recursive.
+pub(crate) fn toplevel_let_ident(rec: bool, bindings: &[LetBinding<'_>]) -> Option<LocIdent> {
+    match bindings {
+        [binding] if !rec && binding.pattern.alias.is_none() => match binding.pattern.data {
+            PatternData::Any(id) => Some(id),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -377,31 +371,31 @@ pub(crate) fn split_field_decls<'ast>(
     let mut defs_seen: HashSet<LocIdent> = HashSet::new();
     let mut includes_seen: HashSet<LocIdent> = HashSet::new();
 
-    let multiple_decls = |include: &LocIdent, other: &LocIdent| ParseError::MultipleFieldDecls {
-        ident: include.ident(),
-        // unwrap(): positions are defined for freshly parsed identifiers.
-        include_span: include.pos.unwrap(),
-        other_span: other.pos.unwrap(),
+    let multiple_decls =
+        |include_ident: &LocIdent, other_ident: &LocIdent| ParseError::MultipleFieldDecls {
+            ident: include_ident.ident(),
+            // unwrap(): positions are defined for freshly parsed identifiers.
+            include_span: include_ident.pos.unwrap(),
+            other_span: other_ident.pos.unwrap(),
+        };
+
+    let mut add_include = |include: Include<'ast>| {
+        if let Some(previous) = includes_seen.get(&include.ident) {
+            errors.push(multiple_decls(previous, &include.ident));
+        } else {
+            includes_seen.insert(include.ident);
+            includes.push(include);
+        }
     };
 
     for decl in decls {
-        let new_includes = match decl {
+        match decl {
             FieldDecl::Def(field_def) => {
                 defs_seen.extend(field_def.root_as_ident());
                 fields.push(field_def);
-                continue;
             }
-            FieldDecl::Include(include) => vec![include],
-            FieldDecl::IncludeList(list) => list,
-        };
-
-        for include in new_includes {
-            if let Some(previous) = includes_seen.get(&include.ident) {
-                errors.push(multiple_decls(previous, &include.ident));
-            } else {
-                includes_seen.insert(include.ident);
-                includes.push(include);
-            }
+            FieldDecl::Include(include) => add_include(include),
+            FieldDecl::IncludeList(list) => list.into_iter().for_each(&mut add_include),
         }
     }
 

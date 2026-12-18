@@ -13,7 +13,7 @@ use crate::{
 /// The rule for the types of an annotation: [Parser::typ] or [Parser::fixed_type].
 type TypeRule<'ast, P> = fn(&mut P) -> PResult<Type<'ast>>;
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// `annot = annot_atom(fixed_type)*`
     pub(super) fn annot(&mut self) -> PResult<Annotation<'ast>> {
         self.parse_annots(|p| p.annot_atom(Self::fixed_type))

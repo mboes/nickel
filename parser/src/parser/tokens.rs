@@ -14,7 +14,7 @@ macro_rules! token_kinds {
         /// which operator it is.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub(crate) enum TokenKind {
+        pub(super) enum TokenKind {
             $($(#[$attr])* $kind,)*
         }
 
@@ -24,7 +24,7 @@ macro_rules! token_kinds {
             $($([$($spelling)+] => { $crate::parser::tokens::TokenKind::$kind };)?)*
         }
 
-        pub(crate) use T;
+        pub(super) use T;
 
         impl TokenKind {
             /// All the token kinds, in declaration order.
@@ -39,7 +39,7 @@ macro_rules! token_kinds {
             }
 
             /// A short description of the token kind, for error messages.
-            pub(crate) fn description(self) -> &'static str {
+            pub(super) fn description(self) -> &'static str {
                 match self {
                     $(TokenKind::$kind => $description,)*
                 }
@@ -155,40 +155,38 @@ token_kinds! {
 }
 
 impl TokenKind {
-    pub(crate) fn of(token: &Token<'_>) -> TokenKind {
-        use TokenKind as K;
-
+    pub(super) fn of(token: &Token<'_>) -> TokenKind {
         match token {
             Token::Normal(token) => match token {
-                NormalToken::Identifier(_) => K::Identifier,
+                NormalToken::Identifier(_) => TokenKind::Identifier,
                 NormalToken::DecNumLiteral(_)
                 | NormalToken::HexNumLiteral(_)
                 | NormalToken::OctNumLiteral(_)
-                | NormalToken::BinNumLiteral(_) => K::NumLiteral,
-                NormalToken::RawEnumTag(_) => K::RawEnumTag,
-                NormalToken::StrEnumTagBegin => K::StrEnumTagBegin,
-                NormalToken::MultiStringStart(_) => K::MultiStringStart,
-                NormalToken::SymbolicStringStart(_) => K::SymbolicStringStart,
-                token => match K::of_spelled(token) {
+                | NormalToken::BinNumLiteral(_) => TokenKind::NumLiteral,
+                NormalToken::RawEnumTag(_) => TokenKind::RawEnumTag,
+                NormalToken::StrEnumTagBegin => TokenKind::StrEnumTagBegin,
+                NormalToken::MultiStringStart(_) => TokenKind::MultiStringStart,
+                NormalToken::SymbolicStringStart(_) => TokenKind::SymbolicStringStart,
+                token => match TokenKind::of_spelled(token) {
                     Some(kind) => kind,
-                    None if primop_syntax(token).is_some() => K::PrimOp,
-                    None => K::Unexpected,
+                    None if primop_syntax(token).is_some() => TokenKind::PrimOp,
+                    None => TokenKind::Unexpected,
                 },
             },
             Token::Str(StringToken::Literal(_) | StringToken::EscapedChar(_))
-            | Token::MultiStr(MultiStringToken::Literal(_)) => K::StrLiteral,
+            | Token::MultiStr(MultiStringToken::Literal(_)) => TokenKind::StrLiteral,
             Token::Str(StringToken::Interpolation)
-            | Token::MultiStr(MultiStringToken::Interpolation) => K::Interpolation,
-            Token::MultiStr(MultiStringToken::End) => K::MultiStrEnd,
+            | Token::MultiStr(MultiStringToken::Interpolation) => TokenKind::Interpolation,
+            Token::MultiStr(MultiStringToken::End) => TokenKind::MultiStrEnd,
             // The lexer converts the other string tokens to one of the above, or to an error.
-            Token::Str(_) | Token::MultiStr(_) => K::Unexpected,
+            Token::Str(_) | Token::MultiStr(_) => TokenKind::Unexpected,
         }
     }
 }
 
 /// A set of [TokenKind]s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(crate) struct TokenSet(u128);
+pub(super) struct TokenSet(u128);
 
 const _: () = assert!(
     (TokenKind::Eof as u8) < 128,
@@ -208,7 +206,7 @@ impl<const N: usize> From<[TokenKind; N]> for TokenSet {
 }
 
 impl TokenSet {
-    pub(crate) const fn new(kinds: &[TokenKind]) -> TokenSet {
+    pub(super) const fn new(kinds: &[TokenKind]) -> TokenSet {
         let mut bits = 0u128;
         let mut idx = 0;
 
@@ -220,29 +218,29 @@ impl TokenSet {
         TokenSet(bits)
     }
 
-    pub(crate) const fn union(self, other: TokenSet) -> TokenSet {
+    pub(super) const fn union(self, other: TokenSet) -> TokenSet {
         TokenSet(self.0 | other.0)
     }
 
-    pub(crate) const fn contains(self, kind: TokenKind) -> bool {
+    pub(super) const fn contains(self, kind: TokenKind) -> bool {
         self.0 & (1 << (kind as u8)) != 0
     }
 
-    pub(crate) const fn difference(self, other: TokenSet) -> TokenSet {
+    pub(super) const fn difference(self, other: TokenSet) -> TokenSet {
         TokenSet(self.0 & !other.0)
     }
 
     /// Whether all the kinds of `other` are in this set.
-    pub(crate) const fn contains_all(self, other: TokenSet) -> bool {
+    pub(super) const fn contains_all(self, other: TokenSet) -> bool {
         self.0 & other.0 == other.0
     }
 
-    pub(crate) const fn is_empty(self) -> bool {
+    pub(super) const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// The token kinds of the set, in declaration order.
-    pub(crate) fn iter(self) -> impl Iterator<Item = TokenKind> {
+    pub(super) fn iter(self) -> impl Iterator<Item = TokenKind> {
         TokenKind::ALL
             .iter()
             .copied()
@@ -255,35 +253,35 @@ impl TokenSet {
 // -------------------------------------------------------------------------------------------
 
 /// Tokens that are identifiers, including contextual keywords.
-pub(crate) const IDENT: TokenSet =
+pub(super) const IDENT: TokenSet =
     TokenSet::new(&[TokenKind::Identifier, T![or], T![as], T![include]]);
 
 /// Tokens that are valid field names: identifiers and metadata keywords.
 #[rustfmt::skip]
-pub(crate) const EXTENDED_IDENT: TokenSet = IDENT.union(TokenSet::new(&[
+pub(super) const EXTENDED_IDENT: TokenSet = IDENT.union(TokenSet::new(&[
     T![doc], T![default], T![force], T![priority], T![optional], T![not_exported],
 ]));
 
 /// Tokens that start a string (with interpolation).
 #[rustfmt::skip]
-pub(crate) const STRING_START: TokenSet = TokenSet::new(&[
+pub(super) const STRING_START: TokenSet = TokenSet::new(&[
     T!['"'], TokenKind::MultiStringStart, TokenKind::SymbolicStringStart,
 ]);
 
 /// Tokens that start an enum tag.
-pub(crate) const ENUM_TAG_START: TokenSet =
+pub(super) const ENUM_TAG_START: TokenSet =
     TokenSet::new(&[TokenKind::RawEnumTag, TokenKind::StrEnumTagBegin]);
 
 /// `true` and `false`.
-pub(crate) const BOOLEAN: TokenSet = TokenSet::new(&[T![true], T![false]]);
+pub(super) const BOOLEAN: TokenSet = TokenSet::new(&[T![true], T![false]]);
 
 /// Builtin types without parameters.
-pub(crate) const BUILTIN_TYPE: TokenSet =
+pub(super) const BUILTIN_TYPE: TokenSet =
     TokenSet::new(&[T![Dyn], T![Number], T![Bool], T![String]]);
 
 /// Tokens that start an atom.
 #[rustfmt::skip]
-pub(crate) const ATOM_START: TokenSet = IDENT
+pub(super) const ATOM_START: TokenSet = IDENT
     .union(STRING_START)
     .union(ENUM_TAG_START)
     .union(BOOLEAN)
@@ -294,16 +292,16 @@ pub(crate) const ATOM_START: TokenSet = IDENT
 
 /// Tokens that start a term.
 #[rustfmt::skip]
-pub(crate) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
+pub(super) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
     T![-], T![!], T![let], T![fun], T![if], T![import], T![forall], T![match], T![Array],
     TokenKind::PrimOp,
 ]));
 
 /// Tokens that start an annotation.
-pub(crate) const ANNOT_START: TokenSet = TokenSet::new(&[T![|], T![:]]);
+pub(super) const ANNOT_START: TokenSet = TokenSet::new(&[T![|], T![:]]);
 
 /// Tokens that start a constant pattern.
-pub(crate) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(&[
+pub(super) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(&[
     T![null],
     T![-],
     TokenKind::NumLiteral,
@@ -311,12 +309,12 @@ pub(crate) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(
 ]));
 
 /// Tokens that start a pattern.
-pub(crate) const PATTERN_START: TokenSet = IDENT
+pub(super) const PATTERN_START: TokenSet = IDENT
     .union(ENUM_TAG_START)
     .union(CONSTANT_PATTERN_START)
     .union(TokenSet::new(&[T!['{'], T!['['], T!['('], T![_]]));
 
 /// Tokens that start the argument of an unparenthesized enum variant pattern, without an alias
 /// (see the documentation of the `pattern` module).
-pub(crate) const ENUM_ARG_START: TokenSet =
+pub(super) const ENUM_ARG_START: TokenSet =
     PATTERN_START.difference(TokenSet::new(&[T![or], T![as], T![include]]));

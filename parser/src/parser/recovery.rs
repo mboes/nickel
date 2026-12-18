@@ -13,7 +13,7 @@ use crate::{
     utils::mk_pos,
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// Report a missing field name after a `.`, which was just consumed and started at
     /// `dot_start`. Returns an error node spanning the `.`, to stand for the field name.
     ///
@@ -74,7 +74,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// The result of building a node, after reporting the error if it failed. The node is then an
     /// error node.
-    pub(super) fn node_or_error(&mut self, node: Result<Node<'ast>, ParseError>) -> Node<'ast> {
+    pub(super) fn node_or_error(&mut self, node: PResult<Node<'ast>>) -> Node<'ast> {
         node.unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node)
     }
 
@@ -88,8 +88,8 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// Leave a construct entered with [Self::open] by consuming its terminator. If it's missing,
     /// report an error and continue as if it was there.
     pub(super) fn close(&mut self, closing: TokenKind) {
-        debug_assert_eq!(self.delims.last(), Some(&closing));
-        self.delims.pop();
+        let opened = self.delims.pop();
+        debug_assert_eq!(opened, Some(closing));
         self.expect_or_insert(closing);
     }
 

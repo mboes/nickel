@@ -10,7 +10,7 @@ use super::{
     primops::{PrimOpSyntax, primop_syntax},
     tokens::{
         ANNOT_START, ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT,
-        STRING_START, T, TERM_START, TokenKind as K,
+        STRING_START, T, TERM_START, TokenKind,
     },
 };
 
@@ -23,11 +23,11 @@ use crate::{
     uniterm::{UniTerm, UniTermNode},
     utils::{
         AttachToAst, mk_access, mk_import_based_on_filename, mk_import_explicit, mk_let,
-        mk_toplevel_let,
+        toplevel_let_ident,
     },
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     // ---------------------------------------------------------------------------------------
     // Terms
     // ---------------------------------------------------------------------------------------
@@ -42,8 +42,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     ///
     /// This is a recovery point: on error, the term is replaced by an error node.
     pub(super) fn term(&mut self) -> Ast<'ast> {
-        self.recovering(|p| p.as_term(Self::uniterm))
-            .unwrap_or_else(|error_node| error_node)
+        match self.recovering(|p| p.as_term(Self::uniterm)) {
+            Ok(term) | Err(term) => term,
+        }
     }
 
     /// ```text
@@ -65,11 +66,15 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             let start = p.start();
             p.bump(T![let]);
             p.open(T![in]);
-            let (rec, bindings) = p.let_bindings()?;
+            let (rec, mut bindings) = p.let_bindings()?;
 
-            if p.nth_at(0, K::Eof)
-                && let Some((id, value)) = mk_toplevel_let(p.alloc, rec, &bindings)
+            // The documentation of a top-level let-binding is dropped.
+            if p.nth_at(0, TokenKind::Eof)
+                && let Some(id) = toplevel_let_ident(rec, &bindings)
+                && let Some(binding) = bindings.pop()
             {
+                let annotation = binding.metadata.annotation;
+                let value = annotation.attach_to_ast(p.alloc, binding.value);
                 return Ok(ExtendedTerm::ToplevelLet(id, value));
             }
 
@@ -203,9 +208,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let path = self.standard_static_string()?;
 
         let import = if self.eat(T![as]) {
-            let start = self.start();
+            let tag_start = self.start();
             let format = self.enum_tag()?;
-            mk_import_explicit(self.alloc, path, format, self.span_from(start))
+            mk_import_explicit(self.alloc, path, format, self.span_from(tag_start))
         } else {
             mk_import_based_on_filename(self.alloc, path, self.span_from(start))
         };
@@ -319,7 +324,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn applicative_head(&mut self) -> PResult<UniTerm<'ast>> {
         Ok(match self.peek() {
             T![Array] => self.spanned_type(Self::array_type)?.into(),
-            K::PrimOp => self.primop_app()?.into(),
+            TokenKind::PrimOp => self.primop_app()?.into(),
             T![match] => self.match_expr()?.into(),
             _ => self.atom()?,
         })
@@ -327,33 +332,22 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// ```text
     /// primop_app = "%enum/embed%" ident atom
+    ///            | "%eval_nix%" atom
     ///            | PRIM_OP atom{n}
     /// ```
     ///
     /// where `n` is the arity of the operator (see [super::primops]).
     fn primop_app(&mut self) -> PResult<Ast<'ast>> {
-        #[cfg(not(feature = "nix-experimental"))]
         let start = self.start();
-        let Token::Normal(token) = self.bump(K::PrimOp) else {
-            unreachable!()
+        let Token::Normal(token) = self.bump(TokenKind::PrimOp) else {
+            unreachable!("not a primitive operator")
         };
 
         // unwrap(): tokens of kind `PrimOp` always have a syntax (see `TokenKind::of`).
         let (op, arity) = match primop_syntax(&token).unwrap() {
             PrimOpSyntax::EnumEmbed => (PrimOp::EnumEmbed(self.ident()?), 1),
-            PrimOpSyntax::Unary(op) => (op, 1),
-            PrimOpSyntax::Nary(op, arity) => (op, arity),
-            #[cfg(feature = "nix-experimental")]
-            PrimOpSyntax::EvalNix => (PrimOp::EvalNix, 1),
-            #[cfg(not(feature = "nix-experimental"))]
-            PrimOpSyntax::EvalNix => {
-                let error = crate::error::ParseError::DisabledFeature {
-                    feature: String::from("nix-experimental"),
-                    span: self.span_from(start),
-                };
-                let (_, pos) = self.spanned(Self::atom)?;
-                return Ok(self.semantic_error(error, pos));
-            }
+            PrimOpSyntax::EvalNix => return self.parse_eval_nix_arg(start),
+            PrimOpSyntax::Prefix(op, arity) => (op, arity),
         };
 
         let mut args = Vec::with_capacity(arity);
@@ -362,6 +356,27 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         }
 
         Ok(self.alloc.prim_op(op, args).into())
+    }
+
+    /// Parse the argument of `%eval_nix%`, which started at `start`, and return the application.
+    #[cfg(feature = "nix-experimental")]
+    fn parse_eval_nix_arg(&mut self, _start: usize) -> PResult<Ast<'ast>> {
+        let arg = self.as_term(Self::atom)?;
+        Ok(self.alloc.prim_op(PrimOp::EvalNix, [arg]).into())
+    }
+
+    /// Parse the argument of `%eval_nix%`, which started at `start`, and report that the operator
+    /// is disabled.
+    #[cfg(not(feature = "nix-experimental"))]
+    fn parse_eval_nix_arg(&mut self, start: usize) -> PResult<Ast<'ast>> {
+        use crate::error::ParseError;
+
+        let error = ParseError::DisabledFeature {
+            feature: String::from("nix-experimental"),
+            span: self.span_from(start),
+        };
+        let (_, pos) = self.spanned(Self::atom)?;
+        Ok(self.semantic_error(error, pos))
     }
 
     // test_err recover_match_branch
@@ -450,7 +465,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(match self.peek() {
             kind if IDENT.contains(kind) => UniTermNode::Var(self.ident()?).into(),
             kind if STRING_START.contains(kind) => self.string()?.into(),
-            K::NumLiteral => self.alloc.number(self.number_literal()).into(),
+            TokenKind::NumLiteral => self.alloc.number(self.number_literal()).into(),
             kind if BOOLEAN.contains(kind) => Node::Bool(self.boolean()).into(),
             T![null] => {
                 self.bump(T![null]);

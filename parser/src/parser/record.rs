@@ -20,7 +20,7 @@ use crate::{
     utils::{FieldDecl, split_field_decls},
 };
 
-impl<'input, 'ast> Parser<'input, 'ast, '_> {
+impl<'ast> Parser<'_, 'ast, '_> {
     /// `uni_record = "{" (field_decl ",")* (field_decl | "..")? record_tail? "}"`
     ///
     /// A record literal or a record type.
@@ -96,7 +96,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             FieldDecl::Def(FieldDef {
                 pos: error.pos,
                 path: self.alloc.alloc_singleton(FieldPathElem::Expr(error)),
-                metadata: Default::default(),
+                metadata: FieldMetadata::default(),
                 value: None,
                 #[cfg(feature = "incremental-experimental")]
                 semantic_hash: Default::default(),

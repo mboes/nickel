@@ -56,6 +56,8 @@
 //!
 //! # Conventions
 //!
+//! - **Visibility.** What other modules of the parser use is `pub(super)`, or private in this module,
+//!   which is equivalent. Only the entry points are public.
 //! - **Signatures.** A rule that returns a [PResult] may fail: the error must be propagated with
 //!   `?`. A rule that returns a plain value never does, either because it's a recovery point, or
 //!   because it can only fail in rules that are recovery points.
