@@ -3848,7 +3848,6 @@ dependencies = [
  "insta",
  "logos",
  "metrics",
- "metrics-util",
  "nickel-lang-vector",
  "ouroboros",
  "pretty",
@@ -3857,9 +3856,6 @@ dependencies = [
  "saphyr-parser",
  "serde",
  "serde_json",
- "similar 3.1.1",
- "simple-counter",
- "test-generator",
  "toml_edit",
  "typed-arena",
 ]

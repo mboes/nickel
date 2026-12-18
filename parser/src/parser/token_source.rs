@@ -17,8 +17,8 @@ pub(super) struct Lexeme<'input> {
     pub(super) token: Result<Token<'input>, LexicalError>,
 }
 
-/// The lexer. We use a trait object, so that the parser is compiled only once whatever the lexer
-/// (there's at least the standard one and [crate::lexer::OffsetLexer]).
+/// The lexer. We use a trait object, so that the parser is compiled only once whatever the
+/// iterator type.
 pub(super) type Lexer<'a, 'input> =
     dyn Iterator<Item = Result<SpannedToken<'input>, LexicalError>> + 'a;
 

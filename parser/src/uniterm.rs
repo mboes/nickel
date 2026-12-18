@@ -466,11 +466,6 @@ impl<'ast> UniRecord<'ast> {
             pos: self.pos,
         })
     }
-
-    pub fn with_pos(mut self, pos: TermPos) -> Self {
-        self.pos = pos;
-        self
-    }
 }
 
 impl<'ast> TryConvert<'ast, UniRecord<'ast>> for Ast<'ast> {

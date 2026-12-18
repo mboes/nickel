@@ -321,20 +321,8 @@ impl ParseErrors {
         ParseErrors { errors }
     }
 
-    pub fn errors(self) -> Option<Vec<ParseError>> {
-        if self.errors.is_empty() {
-            None
-        } else {
-            Some(self.errors)
-        }
-    }
-
     pub fn no_errors(&self) -> bool {
         self.errors.is_empty()
-    }
-
-    pub const fn none() -> ParseErrors {
-        ParseErrors { errors: Vec::new() }
     }
 }
 
