@@ -25,9 +25,7 @@
 //! nearest *recovery point*: a term (`Parser::term`), a parenthesized term, a record field, a
 //! match branch or a row of an enum type. The recovery point records the error, skips the rest of
 //! the broken construct (see `Parser::synchronize`) and puts an error node in its place (or drops
-//! the construct, for match branches and enum rows). The error node spans what was consumed,
-//! which is what the language server expects (for example, it completes `foo.bar.` by reparsing
-//! the error node).
+//! the construct, for match branches and enum rows). The error node spans what was consumed.
 //!
 //! Errors found after a construct has been parsed successfully, such as an invalid contract or a
 //! duplicate field, don't need any skipping: they are reported, and the construct is replaced by
@@ -70,7 +68,7 @@ use crate::{
     utils::{mk_pos, mk_span},
 };
 
-use tokens::{TokenKind, TokenSet};
+use tokens::{T, TokenKind, TokenSet};
 
 type PResult<T> = Result<T, ParseError>;
 
@@ -275,8 +273,6 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     // Error recovery
     // ---------------------------------------------------------------------------------------
 
-    /// Report an error found at the current position. The error is dropped if an error has
-    /// already been reported at this position.
     /// Report a missing field name after a `.`, which was just consumed and started at
     /// `dot_start`. Returns an error node spanning the `.`, to stand for the field name.
     ///
@@ -292,6 +288,8 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             .spanned(mk_pos(self.file_id, dot_start, self.prev_end))
     }
 
+    /// Report an error found at the current position. The error is dropped if an error has
+    /// already been reported at this position.
     fn report(&mut self, error: ParseError) {
         let at = self.start();
 
@@ -455,6 +453,105 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         };
 
         self.alloc.parse_error(error).spanned(pos)
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Combinators
+    //
+    // These take care of the bookkeeping shared by many grammar rules (delimiters, recovery
+    // points, positions), so that parsing functions read like the rules they implement.
+    // ---------------------------------------------------------------------------------------
+
+    /// `<opening> <f> <closing>`. A missing closing delimiter is reported, and parsing continues
+    /// as if it was there (see [Self::terminated]).
+    fn delimited<T>(
+        &mut self,
+        opening: TokenKind,
+        closing: TokenKind,
+        f: impl FnOnce(&mut Self) -> PResult<T>,
+    ) -> PResult<T> {
+        self.expect(opening)?;
+        self.terminated(closing, f)
+    }
+
+    /// `<f> <terminator>`, for a construct that ends with a closing delimiter or a keyword, such
+    /// as the condition of an `if`, which ends with `then`. Error recovery inside `f` stops at
+    /// the terminator. A missing terminator is reported, and parsing continues as if it was
+    /// there.
+    fn terminated<T>(
+        &mut self,
+        terminator: TokenKind,
+        f: impl FnOnce(&mut Self) -> PResult<T>,
+    ) -> PResult<T> {
+        self.open(terminator);
+        let result = f(self)?;
+        self.close(terminator);
+        Ok(result)
+    }
+
+    /// `[<token> <f>]`: if the current token is `token`, consume it and parse what follows with
+    /// `f`.
+    fn after<T>(
+        &mut self,
+        token: TokenKind,
+        f: impl FnOnce(&mut Self) -> PResult<T>,
+    ) -> PResult<Option<T>> {
+        if self.eat(token) {
+            f(self).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Parse with `f` as a recovery point: on error, report it, skip the rest of the broken
+    /// construct, and return an error node in place of the construct (see [Self::recover]).
+    fn recovering<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> Result<T, Ast<'ast>> {
+        let start = self.start();
+        let depth = self.delims.len();
+        f(self).map_err(|error| self.recover(error, start, depth))
+    }
+
+    /// `<item>,*`: a comma-separated list, with an optional trailing comma, that ends before one
+    /// of the tokens `ends` (which isn't consumed). Each item is a recovery point: a broken item
+    /// is dropped.
+    fn comma_list<T>(
+        &mut self,
+        ends: impl Into<TokenSet>,
+        mut item: impl FnMut(&mut Self) -> PResult<T>,
+    ) -> Vec<T> {
+        let ends = ends.into();
+        let mut items = Vec::new();
+
+        while !self.at_any(ends) {
+            if let Ok(item) = self.recovering(&mut item) {
+                items.push(item);
+            }
+
+            if !self.list_separator(T![,], ends) {
+                break;
+            }
+        }
+
+        items
+    }
+
+    /// `<opening> <item>,* <closing>`: a comma-separated list between delimiters (see
+    /// [Self::comma_list]).
+    fn delimited_list<T>(
+        &mut self,
+        opening: TokenKind,
+        closing: TokenKind,
+        item: impl FnMut(&mut Self) -> PResult<T>,
+    ) -> PResult<Vec<T>> {
+        self.delimited(opening, closing, |p| Ok(p.comma_list(closing, item)))
+    }
+
+    /// Parse with `f`, and return the result with its position, from the current token to the
+    /// last consumed one.
+    fn spanned<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<(T, TermPos)> {
+        let start = self.start();
+        let result = f(self)?;
+        Ok((result, self.pos_from(start)))
     }
 
     // ---------------------------------------------------------------------------------------

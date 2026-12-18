@@ -122,6 +122,80 @@ pub(crate) enum TokenKind {
     Eof,
 }
 
+/// The kind of a keyword or punctuation token, written as it appears in the source: `T![let]`,
+/// `T![=>]`, `T!['{']`. Tokens that would unbalance the macro's brackets are written as strings,
+/// as in `T!["[|"]`. Tokens with data (identifiers, literals, ...) don't have a spelling: use
+/// their [TokenKind] directly.
+macro_rules! T {
+    [or] => { $crate::parser::tokens::TokenKind::Or };
+    [as] => { $crate::parser::tokens::TokenKind::As };
+    [include] => { $crate::parser::tokens::TokenKind::Include };
+    [Dyn] => { $crate::parser::tokens::TokenKind::Dyn };
+    [Number] => { $crate::parser::tokens::TokenKind::NumberType };
+    [Bool] => { $crate::parser::tokens::TokenKind::BoolType };
+    [String] => { $crate::parser::tokens::TokenKind::StringType };
+    [Array] => { $crate::parser::tokens::TokenKind::ArrayType };
+    [if] => { $crate::parser::tokens::TokenKind::If };
+    [then] => { $crate::parser::tokens::TokenKind::Then };
+    [else] => { $crate::parser::tokens::TokenKind::Else };
+    [forall] => { $crate::parser::tokens::TokenKind::Forall };
+    [in] => { $crate::parser::tokens::TokenKind::In };
+    [let] => { $crate::parser::tokens::TokenKind::Let };
+    [rec] => { $crate::parser::tokens::TokenKind::Rec };
+    [match] => { $crate::parser::tokens::TokenKind::Match };
+    [null] => { $crate::parser::tokens::TokenKind::Null };
+    [true] => { $crate::parser::tokens::TokenKind::True };
+    [false] => { $crate::parser::tokens::TokenKind::False };
+    [fun] => { $crate::parser::tokens::TokenKind::Fun };
+    [import] => { $crate::parser::tokens::TokenKind::Import };
+    [default] => { $crate::parser::tokens::TokenKind::Default };
+    [doc] => { $crate::parser::tokens::TokenKind::Doc };
+    [optional] => { $crate::parser::tokens::TokenKind::Optional };
+    [priority] => { $crate::parser::tokens::TokenKind::Priority };
+    [force] => { $crate::parser::tokens::TokenKind::Force };
+    [not_exported] => { $crate::parser::tokens::TokenKind::NotExported };
+    [?] => { $crate::parser::tokens::TokenKind::QuestionMark };
+    [,] => { $crate::parser::tokens::TokenKind::Comma };
+    [;] => { $crate::parser::tokens::TokenKind::Semicolon };
+    [:] => { $crate::parser::tokens::TokenKind::Colon };
+    [=] => { $crate::parser::tokens::TokenKind::Equals };
+    [!=] => { $crate::parser::tokens::TokenKind::NotEquals };
+    [&] => { $crate::parser::tokens::TokenKind::Ampersand };
+    [.] => { $crate::parser::tokens::TokenKind::Dot };
+    [+] => { $crate::parser::tokens::TokenKind::Plus };
+    [-] => { $crate::parser::tokens::TokenKind::Minus };
+    [*] => { $crate::parser::tokens::TokenKind::Times };
+    [/] => { $crate::parser::tokens::TokenKind::Div };
+    [%] => { $crate::parser::tokens::TokenKind::Percent };
+    [++] => { $crate::parser::tokens::TokenKind::DoublePlus };
+    [==] => { $crate::parser::tokens::TokenKind::DoubleEq };
+    [@] => { $crate::parser::tokens::TokenKind::At };
+    [&&] => { $crate::parser::tokens::TokenKind::DoubleAnd };
+    [||] => { $crate::parser::tokens::TokenKind::DoublePipe };
+    [!] => { $crate::parser::tokens::TokenKind::Bang };
+    [..] => { $crate::parser::tokens::TokenKind::Ellipsis };
+    [|] => { $crate::parser::tokens::TokenKind::Pipe };
+    [|>] => { $crate::parser::tokens::TokenKind::RightPipe };
+    [->] => { $crate::parser::tokens::TokenKind::SimpleArrow };
+    [=>] => { $crate::parser::tokens::TokenKind::DoubleArrow };
+    [_] => { $crate::parser::tokens::TokenKind::Underscore };
+    [<] => { $crate::parser::tokens::TokenKind::LessThan };
+    [<=] => { $crate::parser::tokens::TokenKind::LessOrEq };
+    [>] => { $crate::parser::tokens::TokenKind::GreaterThan };
+    [>=] => { $crate::parser::tokens::TokenKind::GreaterOrEq };
+    ['{'] => { $crate::parser::tokens::TokenKind::LBrace };
+    ['}'] => { $crate::parser::tokens::TokenKind::RBrace };
+    ['['] => { $crate::parser::tokens::TokenKind::LBracket };
+    [']'] => { $crate::parser::tokens::TokenKind::RBracket };
+    ['('] => { $crate::parser::tokens::TokenKind::LParen };
+    [')'] => { $crate::parser::tokens::TokenKind::RParen };
+    ["[|"] => { $crate::parser::tokens::TokenKind::EnumOpen };
+    ["|]"] => { $crate::parser::tokens::TokenKind::EnumClose };
+    ['"'] => { $crate::parser::tokens::TokenKind::DoubleQuote };
+}
+
+pub(crate) use T;
+
 impl TokenKind {
     pub(crate) fn of(token: &Token<'_>) -> TokenKind {
         use TokenKind as K;
@@ -344,6 +418,18 @@ const _: () = assert!(
     (TokenKind::Eof as u8) < 128,
     "TokenSet can't represent all token kinds"
 );
+
+impl From<TokenKind> for TokenSet {
+    fn from(kind: TokenKind) -> TokenSet {
+        TokenSet::new(&[kind])
+    }
+}
+
+impl<const N: usize> From<[TokenKind; N]> for TokenSet {
+    fn from(kinds: [TokenKind; N]) -> TokenSet {
+        TokenSet::new(&kinds)
+    }
+}
 
 impl TokenSet {
     pub(crate) const fn new(kinds: &[TokenKind]) -> TokenSet {
