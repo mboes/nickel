@@ -1,20 +1,27 @@
-//! Types: `forall`, type atoms (builtin types, enum types, dictionaries and wildcards).
+//! Types: `forall`, builtin types, enum types, dictionary types and wildcards.
 
-use super::{List, PResult, Parser, expr::ATOM_START, tokens::T};
+use super::{
+    PResult, Parser,
+    list::List,
+    tokens::{ATOM_START, BUILTIN_TYPE, T},
+};
 
 use crate::{
-    ast::{
-        AstAlloc,
-        typ::{EnumRow, EnumRows, Type, TypeUnr},
-    },
-    identifier::LocIdent,
-    typ::{DictTypeFlavour, EnumRowsF, TypeF, VarKind},
+    ast::typ::{EnumRow, Type, TypeUnr},
+    lexer::{NormalToken, Token},
+    typ::{DictTypeFlavour, TypeF},
     uniterm::FixTypeVars,
+    utils::{mk_enum_type, mk_forall},
 };
 
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    /// A type: an infix expression or a `forall`. A type can't have annotations at the top-level
-    /// (otherwise `x | a | b` would be ambiguous), nor be a let-binding, a function, etc.
+    /// ```text
+    /// typ = forall
+    ///     | infix_expr
+    /// ```
+    ///
+    /// A type can't have annotations at the top-level (otherwise `x | a | b` would be ambiguous),
+    /// nor be a let-binding, a function, etc.
     pub(super) fn typ(&mut self) -> PResult<Type<'ast>> {
         if self.at(T![forall]) {
             self.spanned_type(Self::forall)
@@ -23,7 +30,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         }
     }
 
-    /// A type whose type variables have been fixed (see [FixTypeVars::fix_type_vars]).
+    /// `fixed_type = typ`
+    ///
+    /// The type variables of the type are fixed (see [FixTypeVars::fix_type_vars]).
     pub(super) fn fixed_type(&mut self) -> PResult<Type<'ast>> {
         let start = self.start();
         let typ = self.typ()?;
@@ -39,7 +48,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             }))
     }
 
-    /// `forall <ident>+ . <type>`.
+    /// `forall = "forall" ident+ "." typ`
     pub(super) fn forall(&mut self) -> PResult<TypeUnr<'ast>> {
         self.bump(T![forall]);
         let mut vars = vec![self.ident()?];
@@ -52,36 +61,37 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(mk_forall(self.alloc, vars, body))
     }
 
-    /// A type atom: `Dyn`, `Number`, `Bool`, `String`, `_`, an enum type or a dictionary type.
-    pub(super) fn type_atom(&mut self) -> PResult<TypeUnr<'ast>> {
-        let typ = match self.peek() {
-            T![Dyn] => TypeF::Dyn,
-            T![Number] => TypeF::Number,
-            T![Bool] => TypeF::Bool,
-            T![String] => TypeF::String,
-            T![_] => {
-                let id = self.next_wildcard_id;
-                self.next_wildcard_id += 1;
-                TypeF::Wildcard(id)
-            }
-            T!["[|"] => return self.enum_type(),
-            T!['{'] => return self.dict_type(),
-            _ => return Err(self.unexpected()),
-        };
-
-        self.bump_any();
-        Ok(typ)
+    /// `builtin_type = "Dyn" | "Number" | "Bool" | "String"`
+    pub(super) fn builtin_type(&mut self) -> TypeUnr<'ast> {
+        match self.bump(BUILTIN_TYPE) {
+            Token::Normal(NormalToken::Dyn) => TypeF::Dyn,
+            Token::Normal(NormalToken::Number) => TypeF::Number,
+            Token::Normal(NormalToken::Bool) => TypeF::Bool,
+            Token::Normal(NormalToken::String) => TypeF::String,
+            _ => unreachable!("not a builtin type"),
+        }
     }
 
-    /// `Array <atom>`.
+    /// `wildcard_type = "_"`
+    pub(super) fn wildcard_type(&mut self) -> TypeUnr<'ast> {
+        self.bump(T![_]);
+        let id = self.next_wildcard_id;
+        self.next_wildcard_id += 1;
+        TypeF::Wildcard(id)
+    }
+
+    /// `array_type = "Array" atom`
     pub(super) fn array_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.bump(T![Array]);
         let elt = self.as_type(Self::atom)?;
         Ok(TypeF::Array(self.alloc.alloc(elt)))
     }
 
-    /// `{ _ : <type> }` or `{ _ | <fixed type> }`.
-    fn dict_type(&mut self) -> PResult<TypeUnr<'ast>> {
+    /// ```text
+    /// dict_type = "{" "_" ":" typ "}"
+    ///           | "{" "_" "|" fixed_type "}"
+    /// ```
+    pub(super) fn dict_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.delimited(T!['{'], T!['}'], |p| {
             p.expect(T![_])?;
 
@@ -103,22 +113,28 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
+    /// Whether the input starts with a dictionary type, `{ _ : ...` or `{ _ | ...`, rather than
+    /// with a record.
+    pub(super) fn at_dict_type(&mut self) -> bool {
+        self.nth_at(0, T!['{']) && self.nth_at(1, T![_]) && self.nth_at(2, [T![:], T![|]])
+    }
+
     // test_err recover_enum_type
     // x : [| 'a, 1, 'b |]
 
-    /// `[| <enum row>,* [; <ident>] |]`.
-    fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
+    /// `enum_type = "[|" enum_row,* (";" ident)? "|]"`
+    pub(super) fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.delimited(T!["[|"], T!["|]"], |p| {
-            let rows = p.list(List::ENUM_ROWS, Self::enum_row)?;
+            let rows = p.parse_list(List::ENUM_ROWS, Self::enum_row)?;
             let tail = p.after(T![;], Self::ident)?;
             Ok(mk_enum_type(p.alloc, rows, tail))
         })
     }
 
-    /// `<tag> [<atom>]`.
+    /// `enum_row = enum_tag atom?`
     fn enum_row(&mut self) -> PResult<EnumRow<'ast>> {
         let id = self.enum_tag()?;
-        let typ = if self.at_any(ATOM_START) {
+        let typ = if self.at(ATOM_START) {
             Some(self.alloc.alloc(self.as_type(Self::atom)?) as &_)
         } else {
             None
@@ -126,57 +142,4 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         Ok(EnumRow { id, typ })
     }
-
-    /// Parse with `f`, and give the result its position (see [Self::spanned]).
-    pub(super) fn spanned_type(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<TypeUnr<'ast>>,
-    ) -> PResult<Type<'ast>> {
-        let (typ, pos) = self.spanned(f)?;
-        Ok(Type { typ, pos })
-    }
-}
-
-/// `forall <vars>. <body>`, as nested `forall`s binding one variable each.
-fn mk_forall<'ast>(alloc: &'ast AstAlloc, vars: Vec<LocIdent>, body: Type<'ast>) -> TypeUnr<'ast> {
-    vars.into_iter()
-        .rev()
-        .fold(body, |acc, var| {
-            let pos = acc.pos;
-
-            Type {
-                typ: TypeF::Forall {
-                    var,
-                    // The variable kind will be determined during the `fix_type_vars` phase.
-                    // For now, we put an arbitrary one (which is also the default one for
-                    // unused type variables)
-                    var_kind: VarKind::Type,
-                    body: alloc.alloc(acc),
-                },
-                pos,
-            }
-        })
-        .typ
-}
-
-/// `[| <rows> ; <tail> |]`, as nested row extensions.
-fn mk_enum_type<'ast>(
-    alloc: &'ast AstAlloc,
-    rows: Vec<EnumRow<'ast>>,
-    tail: Option<LocIdent>,
-) -> TypeUnr<'ast> {
-    let tail = match tail {
-        Some(id) => EnumRowsF::TailVar(id),
-        None => EnumRowsF::Empty,
-    };
-
-    let rows = rows
-        .into_iter()
-        .rev()
-        .fold(tail, |erows, row| EnumRowsF::Extend {
-            row,
-            tail: alloc.enum_rows(erows),
-        });
-
-    TypeF::Enum(EnumRows(rows))
 }

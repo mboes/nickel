@@ -68,7 +68,13 @@ pub trait ErrorTolerantParser<'ast, T> {
         alloc: &'ast AstAlloc,
         file_id: FileId,
         lexer: impl Iterator<Item = Result<lexer::SpannedToken<'input>, error::LexicalError>>,
-    ) -> Result<T, ParseErrors>;
+    ) -> Result<T, ParseErrors> {
+        match self.parse_tolerant(alloc, file_id, lexer) {
+            Ok((value, errors)) if errors.no_errors() => Ok(value),
+            Ok((_, errors)) => Err(errors),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 /// Additional capabilities for parsers that return `Asts`, offering an error-tolerant interface

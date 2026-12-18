@@ -4,177 +4,30 @@
 use std::iter;
 
 use super::{
-    List, PResult, Parser,
-    tokens::{PrimOpSyntax, T, TokenKind as K, TokenSet, primop_syntax},
+    PResult, Parser,
+    list::List,
+    operators::{CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
+    primops::{PrimOpSyntax, primop_syntax},
+    tokens::{
+        ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT, STRING_START, T,
+        TERM_START, TokenKind as K,
+    },
 };
 
 use crate::{
-    ExtendedTerm, app,
-    ast::{
-        Ast, LetBinding, MatchBranch, MergeKind, Node, Number, TryConvert, pattern::PatternData,
-        primop::PrimOp, typ::Type,
-    },
-    identifier::LocIdent,
-    lexer::{NormalToken, Token},
-    position::TermPos,
+    ExtendedTerm,
+    ast::{Ast, LetBinding, MatchBranch, Node, Number, primop::PrimOp, typ::Type},
+    lexer::Token,
     primop_app,
     typ::TypeF,
     uniterm::{UniTerm, UniTermNode},
     utils::{
-        AttachToAst, EtaExpand, ExtendedInfixOp, InfixOp, mk_access, mk_import_based_on_filename,
-        mk_import_explicit, mk_let,
+        AttachToAst, mk_access, mk_import_based_on_filename, mk_import_explicit, mk_let,
+        mk_toplevel_let,
     },
 };
 
-/// Tokens that can start an atom.
-#[rustfmt::skip]
-pub(super) const ATOM_START: TokenSet = IDENT.union(STRING_START).union(TokenSet::new(&[
-    T!['('], T!['['], T!['{'], T!["[|"], T![null], T![true], T![false], K::NumLiteral,
-    K::RawEnumTag, K::StrEnumTagBegin, T![Dyn], T![Number], T![Bool], T![String], T![_],
-]));
-
-/// Tokens that can start a term.
-#[rustfmt::skip]
-pub(super) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
-    T![-], T![!], T![let], T![fun], T![if], T![import], T![forall], T![match], K::PrimOp,
-    T![Array],
-]));
-
-/// Binary operators (see [BinOp::of]).
-#[rustfmt::skip]
-pub(super) const BINARY_OPERATORS: TokenSet = TokenSet::new(&[
-    T![++], T![@], T![*], T![/], T![%], T![+], T![-], T![&], T![|>], T![<], T![<=], T![>], T![>=],
-    T![==], T![!=], T![&&], T![||], T![->],
-]);
-
-/// Operators that can be curried, as in `(+)`.
-const CURRIED_OP: TokenSet = BINARY_OPERATORS
-    .difference(TokenSet::new(&[T![->]]))
-    .union(TokenSet::new(&[T![!], T![.]]));
-
-/// Tokens that are identifiers (including contextual keywords).
-pub(super) const IDENT: TokenSet = TokenSet::new(&[K::Identifier, T![or], T![as], T![include]]);
-
-/// Tokens that are valid field names: identifiers and metadata keywords.
-#[rustfmt::skip]
-pub(super) const EXTENDED_IDENT: TokenSet = IDENT.union(TokenSet::new(&[
-    T![doc], T![default], T![force], T![priority], T![optional], T![not_exported],
-]));
-
-/// Tokens that start a string (with interpolation).
-pub(super) const STRING_START: TokenSet =
-    TokenSet::new(&[T!['"'], K::MultiStringStart, K::SymbolicStringStart]);
-
-/// Precedence levels of infix expressions, from the tightest to the loosest. `Neg` and `Not` are
-/// the levels of the prefix operators `-` and `!`. See [BinOp::of] for the binary operators.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[rustfmt::skip]
-enum Prec { Neg, Concat, Mul, Add, Not, Merge, Compare, Eq, And, Or, Arrow, Any }
-
-/// A binary infix operator.
-#[derive(Clone, Copy)]
-enum BinOp {
-    /// A strict primitive operator, `e1 op e2`.
-    Strict(PrimOp),
-    /// A lazy primitive operator (`&&` and `||`): `(op e1) e2`.
-    Lazy(PrimOp),
-    /// `e1 |> e2`, desugared as `e2 e1`.
-    ReverseApp,
-    /// `e1 != e2`, desugared as `!(e1 == e2)`.
-    NotEqual,
-    /// `e1 -> e2`, a function type.
-    Arrow,
-}
-
-impl BinOp {
-    /// The operator corresponding to a token kind, and its precedence level.
-    fn of(kind: K) -> Option<(Prec, BinOp)> {
-        use BinOp::{Lazy, Strict};
-
-        Some(match kind {
-            T![++] => (Prec::Concat, Strict(PrimOp::StringConcat)),
-            T![@] => (Prec::Concat, Strict(PrimOp::ArrayConcat)),
-            T![*] => (Prec::Mul, Strict(PrimOp::Mult)),
-            T![/] => (Prec::Mul, Strict(PrimOp::Div)),
-            T![%] => (Prec::Mul, Strict(PrimOp::Modulo)),
-            T![+] => (Prec::Add, Strict(PrimOp::Plus)),
-            T![-] => (Prec::Add, Strict(PrimOp::Sub)),
-            T![&] => (Prec::Merge, Strict(PrimOp::Merge(MergeKind::Standard))),
-            T![|>] => (Prec::Merge, BinOp::ReverseApp),
-            T![<] => (Prec::Compare, Strict(PrimOp::LessThan)),
-            T![<=] => (Prec::Compare, Strict(PrimOp::LessOrEq)),
-            T![>] => (Prec::Compare, Strict(PrimOp::GreaterThan)),
-            T![>=] => (Prec::Compare, Strict(PrimOp::GreaterOrEq)),
-            T![==] => (Prec::Eq, Strict(PrimOp::Eq)),
-            T![!=] => (Prec::Eq, BinOp::NotEqual),
-            T![&&] => (Prec::And, Lazy(PrimOp::BoolAnd)),
-            T![||] => (Prec::Or, Lazy(PrimOp::BoolOr)),
-            T![->] => (Prec::Arrow, BinOp::Arrow),
-            _ => return None,
-        })
-    }
-}
-
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    // ---------------------------------------------------------------------------------------
-    // Conversions
-    // ---------------------------------------------------------------------------------------
-
-    /// Convert a uniterm that started at `start` to a term, after setting its position to span
-    /// from `start` to the last consumed token.
-    ///
-    /// If the conversion fails, the error is reported and the term is an error node.
-    pub(super) fn term_from(&mut self, ut: UniTerm<'ast>, start: usize) -> Ast<'ast> {
-        let pos = self.pos_from(start);
-        self.convert_term(ut.with_pos(pos), pos)
-    }
-
-    // test_err recover_invalid_contract
-    // { a = 1 | 2, b = 3 }
-
-    /// Convert a uniterm whose position is `pos` to a term. If the conversion fails, the error is
-    /// reported and the term is an error node.
-    fn convert_term(&mut self, ut: UniTerm<'ast>, pos: TermPos) -> Ast<'ast> {
-        Ast::try_convert(self.alloc, ut).unwrap_or_else(|error| self.semantic_error(error, pos))
-    }
-
-    /// Same as [Self::term_from], but convert to a type.
-    ///
-    /// If the conversion fails, the error is reported and the type is a contract whose term is an
-    /// error node.
-    pub(super) fn type_from(&mut self, ut: UniTerm<'ast>, start: usize) -> Type<'ast> {
-        let pos = self.pos_from(start);
-
-        Type::try_convert(self.alloc, ut.with_pos(pos)).unwrap_or_else(|error| {
-            let error = self.semantic_error(error, pos);
-
-            Type {
-                typ: TypeF::Contract(self.alloc.alloc(error)),
-                pos,
-            }
-        })
-    }
-
-    /// Parse a uniterm with `f`, and convert it to a term (see [Self::term_from]).
-    pub(super) fn as_term(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<UniTerm<'ast>>,
-    ) -> PResult<Ast<'ast>> {
-        let start = self.start();
-        let ut = f(self)?;
-        Ok(self.term_from(ut, start))
-    }
-
-    /// Parse a uniterm with `f`, and convert it to a type (see [Self::type_from]).
-    pub(super) fn as_type(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<UniTerm<'ast>>,
-    ) -> PResult<Type<'ast>> {
-        let start = self.start();
-        let ut = f(self)?;
-        Ok(self.type_from(ut, start))
-    }
-
     // ---------------------------------------------------------------------------------------
     // Terms
     // ---------------------------------------------------------------------------------------
@@ -185,7 +38,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     // test_err recover_incomplete_field_access
     // let r = { a = 1 } in r.
 
-    /// A term: any expression, including annotated expressions, let-bindings, functions, etc.
+    /// `term = uniterm`, converted to a term.
     ///
     /// This is a recovery point: on error, the term is replaced by an error node.
     pub(super) fn term(&mut self) -> Ast<'ast> {
@@ -193,50 +46,53 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             .unwrap_or_else(|error_node| error_node)
     }
 
-    /// `<term> <terminator>`, such as the condition of an `if`, which ends with `then` (see
-    /// [Self::terminated]).
-    pub(super) fn term_until(&mut self, terminator: K) -> Ast<'ast> {
-        self.open(terminator);
-        let term = self.term();
-        self.close(terminator);
-        term
-    }
-
-    /// A term or a top-level let-binding (`let x = 1` without `in`), for the REPL.
-    pub(super) fn extended_term(&mut self) -> PResult<ExtendedTerm<Ast<'ast>>> {
-        let result = self.recovering(|p| {
-            if p.peek() != T![let] {
+    /// ```text
+    /// extended_term = term
+    ///               | "let" let_bindings
+    /// ```
+    ///
+    /// The second alternative is a top-level let-binding, for the REPL. It must be followed by the
+    /// end of the input, and bind a single identifier.
+    ///
+    /// This is a recovery point, as [Self::term].
+    pub(super) fn extended_term(&mut self) -> ExtendedTerm<Ast<'ast>> {
+        self.recovering(|p| {
+            if !p.nth_at(0, T![let]) {
                 return Ok(ExtendedTerm::Term(p.as_term(Self::uniterm)?));
             }
 
+            // Until we reach the end of the input or `in`, we can't tell which alternative it is.
             let start = p.start();
+            p.bump(T![let]);
+            p.open(T![in]);
             let (rec, bindings) = p.let_bindings()?;
 
-            // A top-level let-binding binds a single identifier. Its documentation is dropped.
-            if let [binding] = bindings.as_slice()
-                && let (PatternData::Any(id), None) = (&binding.pattern.data, binding.pattern.alias)
-                && !rec
-                && p.peek() == K::Eof
+            if p.nth_at(0, K::Eof)
+                && let Some((id, value)) = mk_toplevel_let(p.alloc, rec, &bindings)
             {
-                let annotation = binding.metadata.annotation.clone();
-                let value = annotation.attach_to_ast(p.alloc, binding.value.clone());
-                return Ok(ExtendedTerm::ToplevelLet(*id, value));
+                return Ok(ExtendedTerm::ToplevelLet(id, value));
             }
 
+            p.close(T![in]);
             let node = p.let_body(rec, bindings);
-            Ok(ExtendedTerm::Term(p.term_from(node.into(), start)))
-        });
-
-        Ok(result.unwrap_or_else(ExtendedTerm::Term))
+            Ok(ExtendedTerm::Term(p.convert_to_term(node.into(), start)))
+        })
+        .unwrap_or_else(ExtendedTerm::Term)
     }
 
+    /// ```text
+    /// uniterm = let_in
+    ///         | fun
+    ///         | if_then_else
+    ///         | import
+    ///         | forall
+    ///         | annotated_infix_expr
+    /// ```
+    ///
     /// The root of the grammar: a term that hasn't been converted to a term or a type yet.
     pub(super) fn uniterm(&mut self) -> PResult<UniTerm<'ast>> {
         Ok(match self.peek() {
-            T![let] => {
-                let (rec, bindings) = self.let_bindings()?;
-                self.let_body(rec, bindings).into()
-            }
+            T![let] => self.let_in()?.into(),
             T![fun] => self.fun()?.into(),
             T![if] => self.if_then_else().into(),
             T![import] => self.import()?.into(),
@@ -245,24 +101,31 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// `<infix expr> [<annotations>]`.
+    /// `annotated_infix_expr = infix_expr annot?`
     fn annotated_infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
         let start = self.start();
         let expr = self.infix_expr()?;
 
-        if !self.at_any([T![|], T![:]]) {
+        if !self.at([T![|], T![:]]) {
             return Ok(expr);
         }
 
-        let expr = self.term_from(expr, start);
+        let expr = self.convert_to_term(expr, start);
         let annot = self.annot()?.unwrap_or_default();
         Ok(annot.attach_to_ast(self.alloc, expr).into())
     }
 
-    /// `let [rec] <binding>,+`, up to the `in`. Returns whether the bindings are recursive.
-    fn let_bindings(&mut self) -> PResult<(bool, Vec<LetBinding<'ast>>)> {
+    /// `let_in = "let" let_bindings "in" let_body`
+    fn let_in(&mut self) -> PResult<Node<'ast>> {
         self.bump(T![let]);
-        self.open(T![in]);
+        let (rec, bindings) = self.terminated(T![in], Self::let_bindings)?;
+        Ok(self.let_body(rec, bindings))
+    }
+
+    /// `let_bindings = "rec"? let_binding,+`
+    ///
+    /// Returns whether the bindings are recursive.
+    fn let_bindings(&mut self) -> PResult<(bool, Vec<LetBinding<'ast>>)> {
         let rec = self.eat(T![rec]);
         let mut bindings = vec![self.let_binding()?];
 
@@ -273,14 +136,15 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok((rec, bindings))
     }
 
-    /// `in <term>`, the end of a let-binding started by [Self::let_bindings].
+    /// `let_body = term`
+    ///
+    /// Returns the whole let-binding.
     fn let_body(&mut self, rec: bool, bindings: Vec<LetBinding<'ast>>) -> Node<'ast> {
-        self.close(T![in]);
         let body = self.term();
         self.node_or_error(mk_let(self.alloc, rec, bindings, body))
     }
 
-    /// `<pattern> [<annotations>] = <term>`.
+    /// `let_binding = pattern let_annot? "=" term`
     fn let_binding(&mut self) -> PResult<LetBinding<'ast>> {
         let pattern = self.pattern()?;
         let metadata = self.let_annot()?.unwrap_or_default();
@@ -296,7 +160,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// `fun <pattern>+ => <term>`.
+    /// `fun = "fun" pattern_fun+ "=>" term`
     fn fun(&mut self) -> PResult<Node<'ast>> {
         self.bump(T![fun]);
         let mut args = vec![self.pattern_fun()?];
@@ -312,21 +176,25 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     // test_err recover_if_missing_then
     // if x 1 else 2
 
-    /// `if <term> then <term> else <term>`.
+    /// `if_then_else = "if" term "then" term "else" term`
     fn if_then_else(&mut self) -> Node<'ast> {
         self.bump(T![if]);
-        let cond = self.term_until(T![then]);
-        let then_branch = self.term_until(T![else]);
+        let cond = self.parse_term_until(T![then]);
+        let then_branch = self.parse_term_until(T![else]);
         let else_branch = self.term();
 
         self.alloc.if_then_else(cond, then_branch, else_branch)
     }
 
-    /// `import "<path>"`, `import "<path>" as '<Format>` or `import <package>`.
+    /// ```text
+    /// import = "import" ident
+    ///        | "import" standard_static_string "as" enum_tag
+    ///        | "import" standard_static_string
+    /// ```
     fn import(&mut self) -> PResult<Node<'ast>> {
         self.bump(T![import]);
 
-        if self.at_any(IDENT) {
+        if self.at(IDENT) {
             let pkg = self.ident()?;
             return Ok(self.alloc.import_package(pkg.ident()));
         }
@@ -349,96 +217,90 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     // Infix expressions
     // ---------------------------------------------------------------------------------------
 
-    /// An infix expression, at the loosest precedence level: anything but annotated terms,
-    /// let-bindings, functions, conditionals, imports and `forall`s. This is what can appear in a
-    /// type annotation.
+    /// `infix_expr = infix(Prec::Any)`
+    ///
+    /// Anything but annotated terms, let-bindings, functions, conditionals, imports and `forall`s.
+    /// This is what can appear in a type annotation.
     pub(super) fn infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
         self.infix(Prec::Any)
     }
 
-    /// An infix expression whose operators all bind tighter than `limit`. We use Pratt parsing.
+    /// ```text
+    /// infix(limit) = "-" infix(Prec::Neg)
+    ///              | "!" infix(Prec::Not)
+    ///              | infix(limit) INFIX_OPERATOR infix(prec)
+    ///              | applicative
+    /// ```
     ///
-    /// Binary operators are left-associative: the operators of their right operand must bind
-    /// tighter. The operand of a prefix operator may start with the same operator (`- - x`), and
-    /// `->` is right-associative: their limit is the next level.
+    /// The operand of an operator of precedence `limit`, whose own operators must bind tighter.
+    /// Prefix operators and right-associative operators may also bind as tight as `limit`: `- - x`
+    /// and `a -> b -> c` are valid. `prec` is the precedence of the infix operator (see
+    /// [super::operators]). This is Pratt parsing.
     fn infix(&mut self, limit: Prec) -> PResult<UniTerm<'ast>> {
         let start = self.start();
 
-        let mut lhs: UniTerm = match self.peek() {
-            T![-] if Prec::Neg < limit => {
+        let mut left: UniTerm = match self.peek() {
+            T![-] if Prec::Neg <= limit => {
                 self.bump(T![-]);
-                let operand = self.as_term(|p| p.infix(Prec::Concat))?;
+                let operand = self.as_term(|p| p.infix(Prec::Neg))?;
                 let zero = self.alloc.number(Number::ZERO);
                 primop_app!(self.alloc, PrimOp::Sub, zero, operand).into()
             }
-            T![!] if Prec::Not < limit => {
+            T![!] if Prec::Not <= limit => {
                 self.bump(T![!]);
-                let operand = self.as_term(|p| p.infix(Prec::Merge))?;
+                let operand = self.as_term(|p| p.infix(Prec::Not))?;
                 primop_app!(self.alloc, PrimOp::BoolNot, operand).into()
             }
             _ => self.applicative()?,
         };
 
         loop {
-            self.expecting(BINARY_OPERATORS);
+            self.expecting(INFIX_OPERATOR);
 
-            let (prec, op) = match BinOp::of(self.peek()) {
-                Some((prec, op)) if prec < limit => (prec, op),
-                _ => return Ok(lhs),
+            let Some((prec, op)) = Infix::within(limit, self.peek()) else {
+                return Ok(left);
             };
 
             // The left operand is converted before consuming the operator, so that its position
             // ends before the operator.
-            if let BinOp::Arrow = op {
-                let domain = self.type_from(lhs, start);
-                self.bump(T![->]);
-                let codomain = self.as_type(|p| p.infix(Prec::Any))?;
-                let (domain, codomain) = (self.alloc.alloc(domain), self.alloc.alloc(codomain));
-                lhs = Type::from(TypeF::Arrow(domain, codomain)).into();
-                continue;
-            }
-
-            let left = self.term_from(lhs, start);
-            self.bump_any();
-            let right = self.as_term(|p| p.infix(prec))?;
-            let alloc = self.alloc;
-
-            lhs = match op {
-                BinOp::Strict(op) => primop_app!(alloc, op, left, right),
-                BinOp::Lazy(op) => app!(alloc, primop_app!(alloc, op, left), right),
-                BinOp::ReverseApp => app!(alloc, right, left),
-                BinOp::NotEqual => {
-                    let eq = primop_app!(alloc, PrimOp::Eq, left, right);
-                    primop_app!(alloc, PrimOp::BoolNot, eq)
+            left = match op {
+                Infix::Term(op) => {
+                    let left = self.convert_to_term(left, start);
+                    self.bump(INFIX_OPERATOR);
+                    let right = self.as_term(|p| p.infix(prec))?;
+                    op.apply(self.alloc, left, right).into()
                 }
-                BinOp::Arrow => unreachable!("handled above"),
-            }
-            .into();
+                Infix::Arrow => {
+                    let domain = self.convert_to_type(left, start);
+                    self.bump(INFIX_OPERATOR);
+                    let codomain = self.as_type(|p| p.infix(prec))?;
+                    let (domain, codomain) = (self.alloc.alloc(domain), self.alloc.alloc(codomain));
+                    Type::from(TypeF::Arrow(domain, codomain)).into()
+                }
+            };
         }
     }
 
     // ---------------------------------------------------------------------------------------
-    // Applications and atoms
+    // Applications
     // ---------------------------------------------------------------------------------------
 
-    /// An application `<head> <atom>*` (with possibly zero arguments).
+    /// `applicative = applicative_head atom*`
     fn applicative(&mut self) -> PResult<UniTerm<'ast>> {
         let (head, head_pos) = self.spanned(Self::applicative_head)?;
-        let head = head.with_pos(head_pos);
-
         let mut args = Vec::new();
 
-        while self.at_any(ATOM_START) {
+        while self.at(ATOM_START) {
             args.push(self.as_term(Self::atom)?);
         }
 
         if args.is_empty() {
-            return Ok(head);
+            return Ok(head.with_pos(head_pos));
         }
 
         // For a general application, we need the head to be a term. We don't support general type
         // applications yet - `Array T` is special cased as a type constructor.
-        let head = self.convert_term(head, head_pos);
+        let head = self.convert_to_term_at(head, head_pos);
 
         // An enum tag applied to one argument is an enum variant, such as `'Foo {x = 1}`.
         Ok(match (&head.node, args.len()) {
@@ -448,29 +310,27 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         .into())
     }
 
-    /// The head of an application: an atom, `Array <atom>`, a primitive operator applied to its
-    /// arguments, or a `match` expression.
+    /// ```text
+    /// applicative_head = array_type
+    ///                  | primop_app
+    ///                  | match_expr
+    ///                  | atom
+    /// ```
     fn applicative_head(&mut self) -> PResult<UniTerm<'ast>> {
         Ok(match self.peek() {
             T![Array] => self.spanned_type(Self::array_type)?.into(),
             K::PrimOp => self.primop_app()?.into(),
-            // test_err recover_match_branch
-            // match { 'A => 1, 'B =>, 'C => 3 }
-
-            // test_err recover_match_branch_pattern
-            // match { 'A => 1, { => 2, 'C => 3 }
-            T![match] => {
-                self.bump(T![match]);
-                let branches = self.delimited(T!['{'], T!['}'], |p| {
-                    p.list(List::MATCH_BRANCHES, Self::match_branch)
-                })?;
-                self.alloc.match_expr(branches).into()
-            }
+            T![match] => self.match_expr()?.into(),
             _ => self.atom()?,
         })
     }
 
-    /// A primitive operator applied to its arguments, such as `%array/map% f xs`.
+    /// ```text
+    /// primop_app = "%enum/embed%" ident atom
+    ///            | PRIM_OP atom{n}
+    /// ```
+    ///
+    /// where `n` is the arity of the operator (see [super::primops]).
     fn primop_app(&mut self) -> PResult<Ast<'ast>> {
         #[cfg(not(feature = "nix-experimental"))]
         let start = self.start();
@@ -480,9 +340,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         // unwrap(): tokens of kind `PrimOp` always have a syntax (see `TokenKind::of`).
         let (op, arity) = match primop_syntax(&token).unwrap() {
+            PrimOpSyntax::EnumEmbed => (PrimOp::EnumEmbed(self.ident()?), 1),
             PrimOpSyntax::Unary(op) => (op, 1),
             PrimOpSyntax::Nary(op, arity) => (op, arity),
-            PrimOpSyntax::EnumEmbed => (PrimOp::EnumEmbed(self.ident()?), 1),
             #[cfg(feature = "nix-experimental")]
             PrimOpSyntax::EvalNix => (PrimOp::EvalNix, 1),
             #[cfg(not(feature = "nix-experimental"))]
@@ -504,12 +364,26 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(self.alloc.prim_op(op, args).into())
     }
 
-    /// `<pattern> [if <term>] => <term>`.
+    // test_err recover_match_branch
+    // match { 'A => 1, 'B =>, 'C => 3 }
+
+    // test_err recover_match_branch_pattern
+    // match { 'A => 1, { => 2, 'C => 3 }
+
+    /// `match_expr = "match" "{" match_branch,* "}"`
+    fn match_expr(&mut self) -> PResult<Node<'ast>> {
+        self.bump(T![match]);
+        let branches = self.delimited(T!['{'], T!['}'], |p| {
+            p.parse_list(List::MATCH_BRANCHES, Self::match_branch)
+        })?;
+
+        Ok(self.alloc.match_expr(branches))
+    }
+
+    /// `match_branch = pattern ("if" term)? "=>" term`
     fn match_branch(&mut self) -> PResult<MatchBranch<'ast>> {
-        let (pattern, guard) = self.terminated(T![=>], |p| {
-            let pattern = p.pattern()?;
-            let guard = p.after(T![if], |p| Ok(p.term()))?;
-            Ok((pattern, guard))
+        let (pattern, guard) = self.terminated(T![=>], |p| -> PResult<_> {
+            Ok((p.pattern()?, p.after(T![if], |p| Ok(p.term()))?))
         })?;
         let body = self.term();
 
@@ -520,21 +394,25 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// An atom, followed by any number of field accesses `.<field>`.
+    // ---------------------------------------------------------------------------------------
+    // Atoms
+    // ---------------------------------------------------------------------------------------
+
+    /// `atom = atom_base ("." (extended_ident | string))*`
     pub(super) fn atom(&mut self) -> PResult<UniTerm<'ast>> {
         let start = self.start();
         let mut atom = self.atom_base()?;
 
         while self.at(T![.]) {
-            let record = self.term_from(atom, start);
+            let record = self.convert_to_term(atom, start);
             let dot_start = self.start();
             self.bump(T![.]);
 
-            let node = if self.at_any(EXTENDED_IDENT) {
+            let node = if self.at(EXTENDED_IDENT) {
                 let field = self.extended_ident()?;
                 self.alloc
                     .prim_op(PrimOp::RecordStatAccess(field), iter::once(record))
-            } else if self.at_any(STRING_START) {
+            } else if self.at(STRING_START) {
                 let field = self.string()?;
                 mk_access(self.alloc, field, record)
             } else {
@@ -542,7 +420,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 //
                 // test_err recover_missing_field_access
                 // let r = { a = 1 } in r. + 1
-                let field = self.missing_field(dot_start);
+                let field = self.report_missing_field(dot_start);
                 self.alloc.prim_op(PrimOp::RecordGet, [field, record])
             };
 
@@ -552,147 +430,93 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(atom)
     }
 
-    /// An atom, without field accesses.
+    /// ```text
+    /// atom_base = ident
+    ///           | string
+    ///           | number_literal
+    ///           | boolean
+    ///           | "null"
+    ///           | enum_tag
+    ///           | array
+    ///           | dict_type
+    ///           | uni_record
+    ///           | curried_op
+    ///           | parenthesized
+    ///           | enum_type
+    ///           | wildcard_type
+    ///           | builtin_type
+    /// ```
     fn atom_base(&mut self) -> PResult<UniTerm<'ast>> {
         Ok(match self.peek() {
-            T!['('] if self.at_curried_op() => self.curried_op().into(),
-            // A parenthesized term is a recovery point.
-            //
-            // test_err recover_parenthesized
-            // f (1 +) 2
-            T!['('] => self.delimited(T!['('], T![')'], |p| {
-                Ok(p.recovering(Self::uniterm).unwrap_or_else(UniTerm::from))
-            })?,
+            kind if IDENT.contains(kind) => UniTermNode::Var(self.ident()?).into(),
+            kind if STRING_START.contains(kind) => self.string()?.into(),
             K::NumLiteral => self.alloc.number(self.number_literal()).into(),
+            kind if BOOLEAN.contains(kind) => Node::Bool(self.boolean()).into(),
             T![null] => {
                 self.bump(T![null]);
                 Node::Null.into()
             }
-            T![true] | T![false] => Node::Bool(self.boolean()).into(),
-            T!['"'] | K::MultiStringStart | K::SymbolicStringStart => self.string()?.into(),
-            K::Identifier | T![or] | T![as] | T![include] => UniTermNode::Var(self.ident()?).into(),
-            T!['{'] if !self.at_dict_type() => {
-                let (record, pos) = self.spanned(Self::uni_record)?;
-                record.with_pos(pos).into()
-            }
-            K::RawEnumTag | K::StrEnumTagBegin => {
+            kind if ENUM_TAG_START.contains(kind) => {
                 let tag = self.enum_tag()?;
                 Node::EnumVariant { tag, arg: None }.into()
             }
-            // test_err recover_array_element
-            // [1, 2 +, 3]
-            T!['['] => {
-                let elts = self.delimited(T!['['], T![']'], |p| {
-                    p.list(List::ARRAY_ELEMENTS, |p| Ok(p.term()))
-                })?;
-                self.alloc.array(elts).into()
+            T!['['] => self.array()?.into(),
+            T!['{'] if self.at_dict_type() => self.spanned_type(Self::dict_type)?.into(),
+            T!['{'] => self.uni_record()?.into(),
+            T!['('] if self.at_curried_op() => self.curried_op().into(),
+            T!['('] => self.parenthesized()?,
+            T!["[|"] => self.spanned_type(Self::enum_type)?.into(),
+            T![_] => self.spanned_type(|p| Ok(p.wildcard_type()))?.into(),
+            kind if BUILTIN_TYPE.contains(kind) => {
+                self.spanned_type(|p| Ok(p.builtin_type()))?.into()
             }
-            T![Dyn] | T![Number] | T![Bool] | T![String] | T!["[|"] | T!['{'] | T![_] => {
-                self.spanned_type(Self::type_atom)?.into()
-            }
-            _ => {
+            kind => {
+                debug_assert!(!ATOM_START.contains(kind), "unhandled atom: {kind:?}");
+                // An atom that is missing is usually the start of a missing term.
                 self.expecting(TERM_START);
                 return Err(self.unexpected());
             }
         })
     }
 
-    /// `(<op>)`, a curried operator.
+    // test_err recover_array_element
+    // [1, 2 +, 3]
+
+    /// `array = "[" term,* "]"`
+    fn array(&mut self) -> PResult<Node<'ast>> {
+        let elts = self.delimited(T!['['], T![']'], |p| {
+            p.parse_list(List::ARRAY_ELEMENTS, |p| Ok(p.term()))
+        })?;
+
+        Ok(self.alloc.array(elts))
+    }
+
+    // test_err recover_parenthesized
+    // f (1 +) 2
+
+    /// `parenthesized = "(" uniterm ")"`
+    ///
+    /// The uniterm is a recovery point.
+    fn parenthesized(&mut self) -> PResult<UniTerm<'ast>> {
+        self.delimited(T!['('], T![')'], |p| {
+            Ok(p.recovering(Self::uniterm).unwrap_or_else(UniTerm::from))
+        })
+    }
+
+    /// `curried_op = "(" CURRIED_OPERATOR ")"`
     fn curried_op(&mut self) -> Ast<'ast> {
         self.bump(T!['(']);
         let start = self.start();
         let kind = self.peek();
-        self.bump_any();
+        self.bump(CURRIED_OPERATOR);
         let pos = self.pos_from(start);
         self.bump(T![')']);
 
-        let node = match (kind, BinOp::of(kind)) {
-            (T![.], _) => InfixOp(PrimOp::RecordGet).eta_expand(self.alloc, pos),
-            (T![!], _) => InfixOp(PrimOp::BoolNot).eta_expand(self.alloc, pos),
-            (_, Some((_, BinOp::Strict(op) | BinOp::Lazy(op)))) => {
-                InfixOp(op).eta_expand(self.alloc, pos)
-            }
-            (_, Some((_, BinOp::ReverseApp))) => {
-                ExtendedInfixOp::ReverseApp.eta_expand(self.alloc, pos)
-            }
-            (_, Some((_, BinOp::NotEqual))) => {
-                ExtendedInfixOp::NotEqual.eta_expand(self.alloc, pos)
-            }
-            _ => unreachable!("not a curried operator"),
-        };
-
-        node.spanned(pos)
+        eta_expand_operator(kind, self.alloc, pos).spanned(pos)
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Lookahead
-    // ---------------------------------------------------------------------------------------
 
     /// Whether the input starts with a curried operator, as in `(+)`.
     fn at_curried_op(&mut self) -> bool {
-        self.peek() == T!['('] && CURRIED_OP.contains(self.nth(1)) && self.nth(2) == T![')']
-    }
-
-    /// Whether the input starts with a dictionary type `{ _ : ...` or `{ _ | ...`, rather than a
-    /// record.
-    pub(super) fn at_dict_type(&mut self) -> bool {
-        self.peek() == T!['{'] && self.nth(1) == T![_] && matches!(self.nth(2), T![:] | T![|])
-    }
-
-    // ---------------------------------------------------------------------------------------
-    // Identifiers and literals
-    // ---------------------------------------------------------------------------------------
-
-    /// A number literal.
-    pub(super) fn number_literal(&mut self) -> Number {
-        match self.bump(K::NumLiteral) {
-            Token::Normal(
-                NormalToken::DecNumLiteral(n)
-                | NormalToken::HexNumLiteral(n)
-                | NormalToken::OctNumLiteral(n)
-                | NormalToken::BinNumLiteral(n),
-            ) => n,
-            _ => unreachable!(),
-        }
-    }
-
-    /// `true` or `false`.
-    pub(super) fn boolean(&mut self) -> bool {
-        matches!(self.bump_any(), Token::Normal(NormalToken::True))
-    }
-
-    /// An identifier, including the contextual keywords `or`, `as` and `include`.
-    pub(super) fn ident(&mut self) -> PResult<LocIdent> {
-        self.ident_among(IDENT)
-    }
-
-    /// An identifier, or a metadata keyword (`doc`, `default`, etc.). Metadata keywords are valid
-    /// field names.
-    pub(super) fn extended_ident(&mut self) -> PResult<LocIdent> {
-        self.ident_among(EXTENDED_IDENT)
-    }
-
-    /// An identifier whose token is one of `accepted`.
-    fn ident_among(&mut self, accepted: TokenSet) -> PResult<LocIdent> {
-        if !self.at_any(accepted) {
-            return Err(self.unexpected());
-        }
-
-        let start = self.start();
-        let label = match self.bump_any() {
-            Token::Normal(NormalToken::Identifier(id)) => id,
-            Token::Normal(NormalToken::Or) => "or",
-            Token::Normal(NormalToken::As) => "as",
-            Token::Normal(NormalToken::Include) => "include",
-            Token::Normal(NormalToken::Doc) => "doc",
-            Token::Normal(NormalToken::Default) => "default",
-            Token::Normal(NormalToken::Force) => "force",
-            Token::Normal(NormalToken::Priority) => "priority",
-            Token::Normal(NormalToken::Optional) => "optional",
-            Token::Normal(NormalToken::NotExported) => "not_exported",
-            _ => unreachable!("not an identifier"),
-        };
-
-        Ok(self.spanned_ident(label, start))
+        self.nth_at(0, T!['(']) && self.nth_at(1, CURRIED_OPERATOR) && self.nth_at(2, T![')'])
     }
 }

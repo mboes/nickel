@@ -1,107 +1,89 @@
 //! Strings, static strings and enum tags.
 
-use std::iter;
-
 use super::{
     PResult, Parser,
-    tokens::{T, TokenKind as K},
+    tokens::{ENUM_TAG_START, STRING_START, T, TokenKind as K},
 };
 
 use crate::{
-    ast::{Ast, Node, StringChunk, builder},
+    ast::{Ast, Node, StringChunk},
     identifier::LocIdent,
     lexer::{MultiStringToken, NormalToken, StringToken, Token},
-    utils::strip_indent,
+    utils::{mk_symbolic_string, strip_indent},
 };
 
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    /// A string, with its position (see [Self::string_chunks]).
+    /// `string = string_chunks`, with its position.
     pub(super) fn string(&mut self) -> PResult<Ast<'ast>> {
         let (node, pos) = self.spanned(Self::string_chunks)?;
         Ok(node.spanned(pos))
     }
 
-    /// A string, possibly with interpolation: a standard string `"..."`, a multiline string
-    /// `m%"..."%` or a symbolic string `<prefix>-s%"..."%`. Symbolic strings are desugared to a
-    /// record.
+    /// ```text
+    /// string_chunks = "\"" string_chunk* "\""
+    ///               | "m%\"" string_chunk* "\"%"
+    ///               | SYMBOLIC_STRING_START string_chunk* "\"%"
+    /// string_chunk  = chunk_literal
+    ///               | "%{" term "}"
+    /// ```
+    ///
+    /// Symbolic strings (`<prefix>-s%"..."%`) are desugared to a record.
     fn string_chunks(&mut self) -> PResult<Node<'ast>> {
-        let standard = self.at(T!['"']);
-        let symbolic_prefix = match self.peek() {
-            T!['"'] | K::MultiStringStart => {
-                self.bump_any();
-                None
+        let (end, symbolic_prefix) = match self.bump(STRING_START) {
+            Token::Normal(NormalToken::DoubleQuote) => (T!['"'], None),
+            Token::Normal(NormalToken::MultiStringStart(_)) => (K::MultiStrEnd, None),
+            Token::Normal(NormalToken::SymbolicStringStart(start)) => {
+                (K::MultiStrEnd, Some(start.prefix))
             }
-            K::SymbolicStringStart => match self.bump(K::SymbolicStringStart) {
-                Token::Normal(NormalToken::SymbolicStringStart(start)) => Some(start.prefix),
-                _ => unreachable!(),
-            },
-            _ => return Err(self.unexpected()),
+            _ => unreachable!("not the start of a string"),
         };
-        let end = if standard { T!['"'] } else { K::MultiStrEnd };
 
         let mut chunks: Vec<StringChunk<Ast<'ast>>> = Vec::new();
 
         while !self.eat(end) {
             match self.peek() {
-                K::StrLiteral => {
-                    chunks.push(StringChunk::Literal(self.chunk_literal()));
-                }
+                K::StrLiteral => chunks.push(StringChunk::Literal(self.chunk_literal())),
                 // test_err recover_interpolation
                 // "a %{ 1 + } b"
                 K::Interpolation => {
-                    self.bump_any();
-                    chunks.push(StringChunk::Expr(self.term_until(T!['}']), 0));
+                    self.bump(K::Interpolation);
+                    chunks.push(StringChunk::Expr(self.parse_term_until(T!['}']), 0));
                 }
                 _ => return Err(self.unexpected()),
             }
         }
 
-        if !standard {
+        if end == K::MultiStrEnd {
             strip_indent(&mut chunks);
         }
 
-        match symbolic_prefix {
-            Some(prefix) => Ok(self.symbolic_string(prefix, chunks)),
-            None => Ok(self.alloc.string_chunks(chunks)),
-        }
+        Ok(match symbolic_prefix {
+            Some(prefix) => mk_symbolic_string(self.alloc, prefix, chunks),
+            None => self.alloc.string_chunks(chunks),
+        })
     }
 
-    /// Symbolic strings aren't strings: the chunks are reified to a Nickel array and wrapped in a
-    /// record instead.
-    fn symbolic_string(&self, prefix: &str, chunks: Vec<StringChunk<Ast<'ast>>>) -> Node<'ast> {
-        let terms = chunks.into_iter().map(|chunk| match chunk {
-            StringChunk::Literal(_) => self.alloc.string_chunks(iter::once(chunk)).into(),
-            StringChunk::Expr(e, _) => e,
-        });
-
-        builder::Record::new()
-            .field("tag")
-            .value(self.alloc, builder::enum_tag("SymbolicString"))
-            .field("prefix")
-            .value(self.alloc, builder::enum_tag(prefix))
-            .field("fragments")
-            .value(self.alloc, self.alloc.array(terms))
-            .build(self.alloc)
-            .node
-    }
-
-    /// Consecutive literal parts of a string (literals and escaped characters), fused.
+    /// `chunk_literal = STR_LITERAL*`
+    ///
+    /// The literal parts of a string and its escaped characters, fused.
     fn chunk_literal(&mut self) -> String {
         let mut literal = String::new();
 
-        while matches!(self.peek(), K::StrLiteral) {
-            match self.bump_any() {
+        while self.nth_at(0, K::StrLiteral) {
+            match self.bump(K::StrLiteral) {
                 Token::Str(StringToken::Literal(s))
                 | Token::MultiStr(MultiStringToken::Literal(s)) => literal.push_str(&s),
                 Token::Str(StringToken::EscapedChar(c)) => literal.push(c),
-                _ => unreachable!(),
+                _ => unreachable!("not a string literal"),
             }
         }
 
         literal
     }
 
-    /// A standard string without interpolation, `"..."`.
+    /// `standard_static_string = "\"" chunk_literal "\""`
+    ///
+    /// A standard string without interpolation.
     pub(super) fn standard_static_string(&mut self) -> PResult<String> {
         self.expect(T!['"'])?;
         let literal = self.chunk_literal();
@@ -109,6 +91,11 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         Ok(literal)
     }
 
+    /// ```text
+    /// static_string = standard_static_string
+    ///               | "m%\"" chunk_literal "\"%"
+    /// ```
+    ///
     /// A standard or multiline string without interpolation.
     pub(super) fn static_string(&mut self) -> PResult<String> {
         if self.at(T!['"']) {
@@ -128,23 +115,23 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         }
     }
 
-    /// An enum tag, either raw (`'foo`) or quoted (`'"foo bar"`). Enum tags don't have a position.
+    /// ```text
+    /// enum_tag = RAW_ENUM_TAG
+    ///          | "'\"" chunk_literal "\""
+    /// ```
+    ///
+    /// Enum tags (`'foo` or `'"foo bar"`) don't have a position.
     pub(super) fn enum_tag(&mut self) -> PResult<LocIdent> {
-        match self.peek() {
-            K::RawEnumTag => match self.bump(K::RawEnumTag) {
-                Token::Normal(NormalToken::RawEnumTag(tag)) => Ok(tag.into()),
-                _ => unreachable!(),
-            },
-            K::StrEnumTagBegin => {
-                self.bump(K::StrEnumTagBegin);
-                let literal = self.chunk_literal();
-                self.expect(T!['"'])?;
-                Ok(literal.into())
-            }
-            _ => {
-                self.expecting([K::RawEnumTag, K::StrEnumTagBegin]);
-                Err(self.unexpected())
-            }
+        if !self.at(ENUM_TAG_START) {
+            return Err(self.unexpected());
         }
+
+        if let Token::Normal(NormalToken::RawEnumTag(tag)) = self.bump(ENUM_TAG_START) {
+            return Ok(tag.into());
+        }
+
+        let literal = self.chunk_literal();
+        self.expect(T!['"'])?;
+        Ok(literal.into())
     }
 }

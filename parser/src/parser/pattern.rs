@@ -14,9 +14,9 @@
 //!   previous case), unless it has an alias.
 
 use super::{
-    List, PResult, Parser,
-    expr::IDENT,
-    tokens::{T, TokenKind as K, TokenSet},
+    PResult, Parser,
+    list::List,
+    tokens::{ENUM_ARG_START, IDENT, PATTERN_START, T, TokenKind as K},
 };
 
 use crate::{
@@ -26,17 +26,6 @@ use crate::{
     },
     identifier::LocIdent,
 };
-
-/// Tokens that start a pattern.
-#[rustfmt::skip]
-pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
-    T!['{'], T!['['], T!['('], T![_], K::RawEnumTag, K::StrEnumTagBegin, T![true], T![false],
-    T![null], T![-], K::NumLiteral, T!['"'],
-]));
-
-/// Tokens that start the argument of an unparenthesized enum variant pattern, without an alias.
-const ENUM_ARG_START: TokenSet =
-    PATTERN_START.difference(TokenSet::new(&[T![or], T![as], T![include]]));
 
 /// A branch of an or-pattern, or a whole pattern if there's a single branch.
 struct Branch<'ast> {
@@ -84,7 +73,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// Whether the input starts with an alias `<ident> @`.
     fn at_alias(&mut self) -> bool {
-        self.at_any(IDENT) && self.nth(1) == T![@]
+        self.at(IDENT) && self.nth_at(1, T![@])
     }
 
     /// `<branch> [or <branch>]* [or <ident> @ <branch>]`. Also returns whether the pattern must be
@@ -126,7 +115,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `<atomic pattern>` or `<tag> <argument>`. No other branch can follow if `is_last` is set.
     fn or_branch(&mut self, is_last: bool) -> PResult<Branch<'ast>> {
-        if !self.at_any([K::RawEnumTag, K::StrEnumTagBegin]) {
+        if !self.at([K::RawEnumTag, K::StrEnumTagBegin]) {
             return Ok(Branch {
                 data: self.atomic_pattern()?,
                 is_variant: false,
@@ -141,12 +130,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         if self.at(T![or]) && !self.at_alias() {
             let or = self.ident()?;
-            ate_or = !is_last && self.at_any(PATTERN_START);
+            ate_or = !is_last && self.at(PATTERN_START);
 
             if !ate_or {
                 arg = Some(Pattern::any(or));
             }
-        } else if self.at_any(ENUM_ARG_START) || self.at_alias() {
+        } else if self.at(ENUM_ARG_START) || self.at_alias() {
             arg = Some(self.aliased(Self::enum_arg)?);
         }
 
@@ -160,7 +149,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// The argument of an enum variant: an atomic pattern, except `or`, `as` and `include`.
     fn enum_arg(&mut self) -> PResult<PatternData<'ast>> {
-        if self.at_any(ENUM_ARG_START) {
+        if self.at(ENUM_ARG_START) {
             self.atomic_pattern()
         } else {
             self.expecting(PATTERN_START);
@@ -239,7 +228,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn record_pattern(&mut self) -> PResult<RecordPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['{'], T!['}'], |p| {
-            p.list_with_tail(
+            p.parse_list_with_tail(
                 List::RECORD_PATTERN_FIELDS,
                 Self::field_pattern,
                 Self::ellipsis,
@@ -264,7 +253,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             return Ok(None);
         }
 
-        if self.at_any(IDENT) {
+        if self.at(IDENT) {
             Ok(Some(TailPattern::Capture(self.ident()?)))
         } else {
             Ok(Some(TailPattern::Open))
@@ -297,7 +286,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['['], T![']'], |p| {
-            p.list_with_tail(List::ARRAY_PATTERN_ELEMENTS, Self::pattern, Self::ellipsis)
+            p.parse_list_with_tail(List::ARRAY_PATTERN_ELEMENTS, Self::pattern, Self::ellipsis)
         })?;
 
         Ok(ArrayPattern {

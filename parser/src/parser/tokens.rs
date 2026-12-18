@@ -1,10 +1,8 @@
-//! Token kinds: a compact, fieldless view of the lexer's tokens used for dispatching and lookahead,
-//! and the table of primitive operators.
+//! Token kinds, a compact, fieldless view of the lexer's tokens used for dispatching and lookahead,
+//! and the sets of token kinds that the grammar refers to.
 
-use crate::{
-    ast::{RecordOpKind, primop::PrimOp},
-    lexer::{MultiStringToken, NormalToken, StringToken, Token},
-};
+use super::primops::primop_syntax;
+use crate::lexer::{MultiStringToken, NormalToken, StringToken, Token};
 
 /// Define [TokenKind] from a table. Each row has the name of the kind, its spelling (for keywords
 /// and punctuation) and its description in error messages. A row with a spelling also defines
@@ -243,10 +241,6 @@ impl TokenSet {
         self.0 == 0
     }
 
-    pub(crate) fn insert(&mut self, kind: TokenKind) {
-        self.0 |= 1 << (kind as u8);
-    }
-
     /// The token kinds of the set, in declaration order.
     pub(crate) fn iter(self) -> impl Iterator<Item = TokenKind> {
         TokenKind::ALL
@@ -256,131 +250,70 @@ impl TokenSet {
     }
 }
 
-/// How a primitive operator is used syntactically: how many arguments it takes in prefix position
-/// (`%op% arg1 .. argn`), and which [PrimOp] it corresponds to.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum PrimOpSyntax {
-    /// `%op% <atom>`
-    Unary(PrimOp),
-    /// `%enum/embed% <ident> <atom>`
-    EnumEmbed,
-    /// `%eval_nix% <atom>`, only available with the `nix-experimental` feature.
-    EvalNix,
-    /// `%op% <atom>{n}`, with `n >= 2`.
-    Nary(PrimOp, usize),
-}
+// -------------------------------------------------------------------------------------------
+// The token sets of the grammar
+// -------------------------------------------------------------------------------------------
 
-/// Return the syntax of a primitive operator token, or `None` if the token isn't a primitive
-/// operator (or is a reserved one which isn't available in the surface syntax).
-pub(crate) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
-    use PrimOpSyntax::*;
-    use RecordOpKind::{ConsiderAllFields, IgnoreEmptyOpt};
+/// Tokens that are identifiers, including contextual keywords.
+pub(crate) const IDENT: TokenSet =
+    TokenSet::new(&[TokenKind::Identifier, T![or], T![as], T![include]]);
 
-    let unary = |op| Some(Unary(op));
-    let binary = |op| Some(Nary(op, 2));
+/// Tokens that are valid field names: identifiers and metadata keywords.
+#[rustfmt::skip]
+pub(crate) const EXTENDED_IDENT: TokenSet = IDENT.union(TokenSet::new(&[
+    T![doc], T![default], T![force], T![priority], T![optional], T![not_exported],
+]));
 
-    match token {
-        // Unary operators
-        NormalToken::Typeof => unary(PrimOp::Typeof),
-        NormalToken::Cast => unary(PrimOp::Cast),
-        NormalToken::Blame => unary(PrimOp::Blame),
-        NormalToken::LabelFlipPol => unary(PrimOp::LabelFlipPol),
-        NormalToken::LabelPol => unary(PrimOp::LabelPol),
-        NormalToken::LabelGoDom => unary(PrimOp::LabelGoDom),
-        NormalToken::LabelGoCodom => unary(PrimOp::LabelGoCodom),
-        NormalToken::LabelGoArray => unary(PrimOp::LabelGoArray),
-        NormalToken::LabelGoDict => unary(PrimOp::LabelGoDict),
-        NormalToken::EnumEmbed => Some(EnumEmbed),
-        NormalToken::ArrayMap => unary(PrimOp::ArrayMap),
-        NormalToken::ArrayGen => unary(PrimOp::ArrayGen),
-        NormalToken::RecordMap => unary(PrimOp::RecordMap),
-        NormalToken::Seq => unary(PrimOp::Seq),
-        NormalToken::DeepSeq => unary(PrimOp::DeepSeq),
-        NormalToken::OpForce => unary(PrimOp::Force {
-            ignore_not_exported: false,
-        }),
-        NormalToken::ArrayLength => unary(PrimOp::ArrayLength),
-        NormalToken::RecordFields => unary(PrimOp::RecordFields(IgnoreEmptyOpt)),
-        NormalToken::RecordFieldsWithOpts => unary(PrimOp::RecordFields(ConsiderAllFields)),
-        NormalToken::RecordValues => unary(PrimOp::RecordValues),
-        NormalToken::StringTrim => unary(PrimOp::StringTrim),
-        NormalToken::StringChars => unary(PrimOp::StringChars),
-        NormalToken::StringUppercase => unary(PrimOp::StringUppercase),
-        NormalToken::StringLowercase => unary(PrimOp::StringLowercase),
-        NormalToken::StringLength => unary(PrimOp::StringLength),
-        NormalToken::ToString => unary(PrimOp::ToString),
-        NormalToken::DebugString => unary(PrimOp::DebugString),
-        NormalToken::NumberFromString => unary(PrimOp::NumberFromString),
-        NormalToken::EnumFromString => unary(PrimOp::EnumFromString),
-        NormalToken::StringIsMatch => unary(PrimOp::StringIsMatch),
-        NormalToken::StringFind => unary(PrimOp::StringFind),
-        NormalToken::StringFindAll => unary(PrimOp::StringFindAll),
-        NormalToken::RecordEmptyWithTail => unary(PrimOp::RecordEmptyWithTail),
-        NormalToken::RecordFreeze => unary(PrimOp::RecordFreeze),
-        NormalToken::Trace => unary(PrimOp::Trace),
-        NormalToken::LabelPushDiag => unary(PrimOp::LabelPushDiag),
-        NormalToken::EvalNix => Some(EvalNix),
-        NormalToken::EnumGetArg => unary(PrimOp::EnumGetArg),
-        NormalToken::EnumMakeVariant => unary(PrimOp::EnumMakeVariant),
-        NormalToken::EnumIsVariant => unary(PrimOp::EnumIsVariant),
-        NormalToken::EnumGetTag => unary(PrimOp::EnumGetTag),
-        NormalToken::ContractCustom => unary(PrimOp::ContractCustom),
-        NormalToken::NumberArcCos => unary(PrimOp::NumberArcCos),
-        NormalToken::NumberArcSin => unary(PrimOp::NumberArcSin),
-        NormalToken::NumberArcTan => unary(PrimOp::NumberArcTan),
-        NormalToken::NumberCos => unary(PrimOp::NumberCos),
-        NormalToken::NumberSin => unary(PrimOp::NumberSin),
-        NormalToken::NumberTan => unary(PrimOp::NumberTan),
+/// Tokens that start a string (with interpolation).
+#[rustfmt::skip]
+pub(crate) const STRING_START: TokenSet = TokenSet::new(&[
+    T!['"'], TokenKind::MultiStringStart, TokenKind::SymbolicStringStart,
+]);
 
-        // Binary operators
-        NormalToken::ContractApply => binary(PrimOp::ContractApply),
-        NormalToken::ContractCheck => binary(PrimOp::ContractCheck),
-        NormalToken::ContractArrayLazyApp => binary(PrimOp::ContractArrayLazyApp),
-        NormalToken::ContractRecordLazyApp => binary(PrimOp::ContractRecordLazyApp),
-        NormalToken::Seal => binary(PrimOp::Seal),
-        NormalToken::Unseal => binary(PrimOp::Unseal),
-        NormalToken::LabelGoField => binary(PrimOp::LabelGoField),
-        NormalToken::RecordHasField => binary(PrimOp::RecordHasField(IgnoreEmptyOpt)),
-        NormalToken::RecordHasFieldWithOpts => binary(PrimOp::RecordHasField(ConsiderAllFields)),
-        NormalToken::RecordFieldIsDefined => binary(PrimOp::RecordFieldIsDefined(IgnoreEmptyOpt)),
-        NormalToken::RecordFieldIsDefinedWithOpts => {
-            binary(PrimOp::RecordFieldIsDefined(ConsiderAllFields))
-        }
-        NormalToken::ArrayAt => binary(PrimOp::ArrayAt),
-        NormalToken::OpHash => binary(PrimOp::Hash),
-        NormalToken::Serialize => binary(PrimOp::Serialize),
-        NormalToken::Deserialize => binary(PrimOp::Deserialize),
-        NormalToken::NumberArcTan2 => binary(PrimOp::NumberArcTan2),
-        NormalToken::NumberLog => binary(PrimOp::NumberLog),
-        NormalToken::Pow => binary(PrimOp::Pow),
-        NormalToken::StringSplit => binary(PrimOp::StringSplit),
-        NormalToken::StringContains => binary(PrimOp::StringContains),
-        NormalToken::StringCompare => binary(PrimOp::StringCompare),
-        NormalToken::StringBase64Encode => binary(PrimOp::StringBase64Encode),
-        NormalToken::StringBase64Decode => binary(PrimOp::StringBase64Decode),
-        NormalToken::RecordInsert => binary(PrimOp::RecordInsert(IgnoreEmptyOpt)),
-        NormalToken::RecordInsertWithOpts => binary(PrimOp::RecordInsert(ConsiderAllFields)),
-        NormalToken::RecordRemove => binary(PrimOp::RecordRemove(IgnoreEmptyOpt)),
-        NormalToken::RecordRemoveWithOpts => binary(PrimOp::RecordRemove(ConsiderAllFields)),
-        NormalToken::RecordSplitPair => binary(PrimOp::RecordSplitPair),
-        NormalToken::RecordDisjointMerge => binary(PrimOp::RecordDisjointMerge),
-        NormalToken::LabelWithMessage => binary(PrimOp::LabelWithMessage),
-        NormalToken::LabelWithNotes => binary(PrimOp::LabelWithNotes),
-        NormalToken::LabelAppendNote => binary(PrimOp::LabelAppendNote),
-        NormalToken::LabelLookupTypeVar => binary(PrimOp::LabelLookupTypeVar),
+/// Tokens that start an enum tag.
+pub(crate) const ENUM_TAG_START: TokenSet =
+    TokenSet::new(&[TokenKind::RawEnumTag, TokenKind::StrEnumTagBegin]);
 
-        // N-ary operators
-        NormalToken::StringReplace => Some(Nary(PrimOp::StringReplace, 3)),
-        NormalToken::StringReplaceRegex => Some(Nary(PrimOp::StringReplaceRegex, 3)),
-        NormalToken::StringSubstr => Some(Nary(PrimOp::StringSubstr, 3)),
-        NormalToken::RecordSealTail => Some(Nary(PrimOp::RecordSealTail, 4)),
-        NormalToken::RecordUnsealTail => Some(Nary(PrimOp::RecordUnsealTail, 3)),
-        NormalToken::LabelInsertTypeVar => Some(Nary(PrimOp::LabelInsertTypeVar, 3)),
-        NormalToken::ArraySlice => Some(Nary(PrimOp::ArraySlice, 3)),
-        NormalToken::RecordMergeContract => Some(Nary(PrimOp::MergeContract, 3)),
+/// `true` and `false`.
+pub(crate) const BOOLEAN: TokenSet = TokenSet::new(&[T![true], T![false]]);
 
-        // Recursive priorities are disabled since 1.2.0: `%rec_force%` and `%rec_default%` are
-        // lexed but not part of the grammar.
-        _ => None,
-    }
-}
+/// Builtin types without parameters.
+pub(crate) const BUILTIN_TYPE: TokenSet =
+    TokenSet::new(&[T![Dyn], T![Number], T![Bool], T![String]]);
+
+/// Tokens that start an atom.
+#[rustfmt::skip]
+pub(crate) const ATOM_START: TokenSet = IDENT
+    .union(STRING_START)
+    .union(ENUM_TAG_START)
+    .union(BOOLEAN)
+    .union(BUILTIN_TYPE)
+    .union(TokenSet::new(&[
+        TokenKind::NumLiteral, T![null], T!['('], T!['['], T!['{'], T!["[|"], T![_],
+    ]));
+
+/// Tokens that start a term.
+#[rustfmt::skip]
+pub(crate) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
+    T![-], T![!], T![let], T![fun], T![if], T![import], T![forall], T![match], T![Array],
+    TokenKind::PrimOp,
+]));
+
+/// Tokens that start a constant pattern.
+pub(crate) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(&[
+    T![null],
+    T![-],
+    TokenKind::NumLiteral,
+    T!['"'],
+]));
+
+/// Tokens that start a pattern.
+pub(crate) const PATTERN_START: TokenSet = IDENT
+    .union(ENUM_TAG_START)
+    .union(CONSTANT_PATTERN_START)
+    .union(TokenSet::new(&[T!['{'], T!['['], T!['('], T![_]]));
+
+/// Tokens that start the argument of an unparenthesized enum variant pattern, without an alias
+/// (see the documentation of the `pattern` module).
+pub(crate) const ENUM_ARG_START: TokenSet =
+    PATTERN_START.difference(TokenSet::new(&[T![or], T![as], T![include]]));
