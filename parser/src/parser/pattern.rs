@@ -1,18 +1,17 @@
 //! Patterns.
 //!
-//! The pattern syntax has a few restrictions to avoid ambiguities, which depend on where a pattern
-//! occurs (see [Ctx]):
+//! The pattern syntax has a few restrictions to avoid ambiguities:
 //!
-//! - Enum variant patterns `'Tag <arg>` must be parenthesized as function arguments (`fun 'Foo
-//!   'Bar => ...` takes two arguments) and as arguments of enum variants (`'Foo ('Bar 5)`).
-//! - Or-patterns `p1 or p2` must be parenthesized in the same positions. Moreover, the branches of
-//!   an or-pattern can't have an alias, nor be an unparenthesized variant `'Tag or` (which would
-//!   be ambiguous with the branch `'Tag` followed by `or`), but the last branch can.
+//! - Enum variants `'Tag <arg>` and or-patterns `p1 or p2` must be parenthesized as function
+//!   arguments (`fun 'Foo 'Bar => ...` takes two arguments) and as arguments of enum variants
+//!   (`'Foo ('Bar 5)`). What can be used there without parentheses is an *atomic* pattern (see
+//!   `Parser::atomic_pattern`).
+//! - In an or-pattern, only the last branch can have an alias.
 //! - `or` is a valid identifier. `'Tag or` is parsed as the branch `'Tag` of an or-pattern if it's
 //!   followed by the start of another pattern, and as the variant `'Tag` applied to `or`
 //!   otherwise.
-//! - The argument of an unparenthesized variant must be a plain identifier pattern (not `or`, `as`
-//!   or `include`), unless it has an alias.
+//! - The argument of an unparenthesized variant can't be `or`, `as` or `include` (besides the
+//!   previous case), unless it has an alias.
 
 use super::{
     List, PResult, Parser,
@@ -28,36 +27,6 @@ use crate::{
     identifier::LocIdent,
 };
 
-/// The context in which a pattern is parsed, which determines which forms are allowed without
-/// parentheses.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Ctx {
-    /// A pattern in a let-binding, a match branch, a record field or an array element.
-    General,
-    /// A function argument.
-    Fun,
-    /// The argument of an enum variant pattern.
-    EnumArg,
-    /// The inside of parentheses: an enum variant or an or-pattern.
-    Parens,
-    /// A branch of an or-pattern (except the first one), which may turn out to be the last one.
-    OrBranch,
-    /// The last branch of an or-pattern, when it has an alias.
-    LastBranch,
-}
-
-impl Ctx {
-    /// Whether an enum variant may appear without parentheses.
-    fn unparenthesized_variant(self) -> bool {
-        !matches!(self, Ctx::Fun | Ctx::EnumArg)
-    }
-
-    /// Whether an unparenthesized or-pattern may start (or continue) here.
-    fn unparenthesized_or(self) -> bool {
-        matches!(self, Ctx::General | Ctx::Parens | Ctx::OrBranch)
-    }
-}
-
 /// Tokens that start a pattern.
 #[rustfmt::skip]
 pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
@@ -69,53 +38,48 @@ pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
 const ENUM_ARG_START: TokenSet =
     PATTERN_START.difference(TokenSet::new(&[T![or], T![as], T![include]]));
 
-/// The data of a pattern, together with what we need to know to decide how it combines with what
-/// follows.
-enum Element<'ast> {
-    /// A pattern.
-    Data {
-        data: PatternData<'ast>,
-        /// Whether the pattern is an enum variant written without parentheses.
-        unparenthesized_variant: bool,
-    },
-    /// An or-pattern branch `'Tag or`, where `or` has been consumed and isn't an argument but
-    /// the separator. Its position includes `or`.
-    TagBranch(Pattern<'ast>),
+/// A branch of an or-pattern, or a whole pattern if there's a single branch.
+struct Branch<'ast> {
+    data: PatternData<'ast>,
+    /// Whether the branch is an enum variant with an argument, written without parentheses.
+    is_variant: bool,
+    /// Whether the `or` that follows the branch has already been consumed.
+    ate_or: bool,
 }
 
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    /// A pattern in a let-binding, a match branch, or a record field.
+    /// `[<ident> @] <branch> [or <branch>]*`: a pattern in a let-binding, a match branch, or
+    /// inside another pattern.
     pub(super) fn pattern(&mut self) -> PResult<Pattern<'ast>> {
-        self.pattern_in(Ctx::General)
+        self.aliased(|p| Ok(p.or_pattern()?.0))
     }
 
-    /// A function argument pattern.
+    /// `[<ident> @] <atomic pattern>`: a function argument.
     pub(super) fn pattern_fun(&mut self) -> PResult<Pattern<'ast>> {
-        self.pattern_in(Ctx::Fun)
+        self.aliased(Self::atomic_pattern)
     }
 
-    /// `[<ident> @] <data>`.
-    fn pattern_in(&mut self, ctx: Ctx) -> PResult<Pattern<'ast>> {
+    /// `[<ident> @] <f>`.
+    fn aliased(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> PResult<PatternData<'ast>>,
+    ) -> PResult<Pattern<'ast>> {
         let start = self.start();
         let alias = self.alias()?;
-        let (data, _) = self.pattern_data(ctx)?;
-
-        Ok(Pattern {
-            alias,
-            data,
-            pos: self.pos_from(start),
-        })
+        let data = f(self)?;
+        let pos = self.pos_from(start);
+        Ok(Pattern { alias, data, pos })
     }
 
     /// `<ident> @`, if present.
     fn alias(&mut self) -> PResult<Option<LocIdent>> {
-        if self.at_alias() {
-            let alias = self.ident()?;
-            self.bump(T![@]);
-            Ok(Some(alias))
-        } else {
-            Ok(None)
+        if !self.at_alias() {
+            return Ok(None);
         }
+
+        let alias = self.ident()?;
+        self.bump(T![@]);
+        Ok(Some(alias))
     }
 
     /// Whether the input starts with an alias `<ident> @`.
@@ -123,77 +87,90 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         self.at_any(IDENT) && self.nth(1) == T![@]
     }
 
-    /// The data of a pattern, which can be an or-pattern if the context allows it. Also returns
-    /// whether the pattern is an enum variant or an or-pattern written without parentheses.
-    fn pattern_data(&mut self, ctx: Ctx) -> PResult<(PatternData<'ast>, bool)> {
+    /// `<branch> [or <branch>]* [or <ident> @ <branch>]`. Also returns whether the pattern must be
+    /// parenthesized to be atomic: it's an or-pattern or an enum variant with an argument.
+    fn or_pattern(&mut self) -> PResult<(PatternData<'ast>, bool)> {
         let start = self.start();
-
-        let first = match self.element(ctx)? {
-            Element::Data {
-                data,
-                unparenthesized_variant,
-            } if !(ctx.unparenthesized_or() && self.at(T![or])) => {
-                return Ok((data, unparenthesized_variant));
-            }
-            Element::Data { data, .. } => {
-                let pattern = Pattern {
-                    alias: None,
-                    data,
-                    pos: self.pos_from(start),
-                };
-                self.bump(T![or]);
-                pattern
-            }
-            Element::TagBranch(pattern) => pattern,
-        };
-
-        let or_pattern = self.or_pattern(start, first)?;
-        Ok((PatternData::Or(self.alloc.alloc(or_pattern)), true))
-    }
-
-    /// The rest of an or-pattern, once the first branch and the following `or` are consumed.
-    fn or_pattern(&mut self, start: usize, first: Pattern<'ast>) -> PResult<OrPattern<'ast>> {
-        let mut branches = vec![first];
+        let mut patterns = Vec::new();
 
         loop {
-            let branch_start = self.start();
+            let start = self.start();
+            // An alias before the first branch applies to the whole pattern: see `pattern`.
+            let alias = if patterns.is_empty() {
+                None
+            } else {
+                self.alias()?
+            };
+            let branch = self.or_branch(alias.is_some())?;
+            let pos = self.pos_from(start);
+            let is_last = alias.is_some() || !(branch.ate_or || self.eat(T![or]));
 
-            // A branch with an alias must be the last one.
-            if let Some(alias) = self.alias()? {
-                let (data, _) = self.pattern_data(Ctx::LastBranch)?;
-                branches.push(Pattern {
-                    alias: Some(alias),
-                    data,
-                    pos: self.pos_from(branch_start),
-                });
-                break;
+            if is_last && patterns.is_empty() {
+                return Ok((branch.data, branch.is_variant));
             }
 
-            match self.element(Ctx::OrBranch)? {
-                Element::TagBranch(pattern) => branches.push(pattern),
-                Element::Data { data, .. } => {
-                    branches.push(Pattern {
-                        alias: None,
-                        data,
-                        pos: self.pos_from(branch_start),
-                    });
+            let data = branch.data;
+            patterns.push(Pattern { alias, data, pos });
 
-                    if !self.eat(T![or]) {
-                        break;
-                    }
-                }
+            if is_last {
+                break;
             }
         }
 
-        Ok(OrPattern {
-            patterns: self.alloc.alloc_many(branches),
+        let or_pattern = OrPattern {
+            patterns: self.alloc.alloc_many(patterns),
             pos: self.pos_from(start),
+        };
+        Ok((PatternData::Or(self.alloc.alloc(or_pattern)), true))
+    }
+
+    /// `<atomic pattern>` or `<tag> <argument>`. No other branch can follow if `is_last` is set.
+    fn or_branch(&mut self, is_last: bool) -> PResult<Branch<'ast>> {
+        if !self.at_any([K::RawEnumTag, K::StrEnumTagBegin]) {
+            return Ok(Branch {
+                data: self.atomic_pattern()?,
+                is_variant: false,
+                ate_or: false,
+            });
+        }
+
+        let start = self.start();
+        let tag = self.enum_tag()?;
+        let mut arg = None;
+        let mut ate_or = false;
+
+        if self.at(T![or]) && !self.at_alias() {
+            let or = self.ident()?;
+            ate_or = !is_last && self.at_any(PATTERN_START);
+
+            if !ate_or {
+                arg = Some(Pattern::any(or));
+            }
+        } else if self.at_any(ENUM_ARG_START) || self.at_alias() {
+            arg = Some(self.aliased(Self::enum_arg)?);
+        }
+
+        Ok(Branch {
+            is_variant: arg.is_some(),
+            // If `or` was consumed, the position of the branch includes it.
+            data: self.enum_pattern(tag, arg, start),
+            ate_or,
         })
     }
 
-    /// A single pattern element (without alias), which is not an unparenthesized or-pattern.
-    fn element(&mut self, ctx: Ctx) -> PResult<Element<'ast>> {
-        let data = match self.peek() {
+    /// The argument of an enum variant: an atomic pattern, except `or`, `as` and `include`.
+    fn enum_arg(&mut self) -> PResult<PatternData<'ast>> {
+        if self.at_any(ENUM_ARG_START) {
+            self.atomic_pattern()
+        } else {
+            self.expecting(PATTERN_START);
+            Err(self.unexpected())
+        }
+    }
+
+    /// A pattern that can be used anywhere without parentheses (see the module documentation).
+    fn atomic_pattern(&mut self) -> PResult<PatternData<'ast>> {
+        Ok(match self.peek() {
             T!['{'] => PatternData::Record(self.alloc.alloc(self.record_pattern()?)),
             T!['['] => PatternData::Array(self.alloc.alloc(self.array_pattern()?)),
             T![true] | T![false] | T![null] | T![-] | K::NumLiteral | T!['"'] => {
@@ -203,87 +180,33 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 self.bump(T![_]);
                 PatternData::Wildcard
             }
-            K::Identifier => PatternData::Any(self.ident()?),
-            T![or] | T![as] | T![include] if ctx != Ctx::EnumArg => PatternData::Any(self.ident()?),
-            K::RawEnumTag | K::StrEnumTagBegin => return self.enum_element(ctx),
-            // Only or-patterns and enum variants written without parentheses are allowed inside
-            // parentheses.
-            T!['('] => {
-                self.delimited(T!['('], T![')'], |p| match p.pattern_data(Ctx::Parens)? {
-                    (data, true) => Ok(data),
-                    (_, false) => Err(p.unexpected()),
-                })?
+            K::Identifier | T![or] | T![as] | T![include] => PatternData::Any(self.ident()?),
+            K::RawEnumTag | K::StrEnumTagBegin => {
+                let start = self.start();
+                let tag = self.enum_tag()?;
+                self.enum_pattern(tag, None, start)
             }
+            // Parentheses are only allowed around patterns that need them.
+            T!['('] => self.delimited(T!['('], T![')'], |p| match p.or_pattern()? {
+                (data, true) => Ok(data),
+                (_, false) => Err(p.unexpected()),
+            })?,
             _ => {
                 self.expecting(PATTERN_START);
                 return Err(self.unexpected());
             }
-        };
-
-        Ok(Element::Data {
-            data,
-            unparenthesized_variant: false,
         })
     }
 
-    /// An enum tag or an enum variant pattern.
-    fn enum_element(&mut self, ctx: Ctx) -> PResult<Element<'ast>> {
-        let start = self.start();
-        let tag = self.enum_tag()?;
-
-        let enum_pattern = |parser: &mut Self, pattern: Option<Pattern<'ast>>| {
-            PatternData::Enum(parser.alloc.alloc(EnumPattern {
-                tag,
-                pattern,
-                pos: parser.pos_from(start),
-            }))
-        };
-
-        if !ctx.unparenthesized_variant() {
-            return Ok(Element::Data {
-                data: enum_pattern(self, None),
-                unparenthesized_variant: false,
-            });
-        }
-
-        let arg = if self.at(T![or]) && !self.at_alias() {
-            let or_start = self.start();
-            let or = self.ident()?;
-
-            if ctx.unparenthesized_or() && self.at_any(PATTERN_START) {
-                // `'Tag or <pattern>`: the branch `'Tag` of an or-pattern.
-                let pos = self.pos_from(start);
-
-                return Ok(Element::TagBranch(Pattern {
-                    alias: None,
-                    data: PatternData::Enum(self.alloc.alloc(EnumPattern {
-                        tag,
-                        pattern: None,
-                        pos,
-                    })),
-                    pos,
-                }));
-            }
-
-            // `'Tag or`: the variant `'Tag` applied to the pattern `or`.
-            Some(Pattern {
-                alias: None,
-                data: PatternData::Any(or),
-                pos: self.pos_from(or_start),
-            })
-        } else if self.at_any(ENUM_ARG_START) || self.at_alias() {
-            Some(self.pattern_in(Ctx::EnumArg)?)
-        } else {
-            None
-        };
-
-        let unparenthesized_variant = arg.is_some();
-        let data = enum_pattern(self, arg);
-
-        Ok(Element::Data {
-            data,
-            unparenthesized_variant,
-        })
+    /// The enum pattern that started at `start`.
+    fn enum_pattern(
+        &self,
+        tag: LocIdent,
+        pattern: Option<Pattern<'ast>>,
+        start: usize,
+    ) -> PatternData<'ast> {
+        let pos = self.pos_from(start);
+        PatternData::Enum(self.alloc.alloc(EnumPattern { tag, pattern, pos }))
     }
 
     /// A constant pattern: a boolean, a number, a standard string or `null`.
@@ -358,11 +281,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let pattern = if self.eat(T![=]) {
             self.pattern()?
         } else {
-            Pattern {
-                data: PatternData::Any(matched_id),
-                pos: matched_id.pos,
-                alias: None,
-            }
+            Pattern::any(matched_id)
         };
 
         Ok(FieldPattern {
