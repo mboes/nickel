@@ -15,6 +15,22 @@
 //! - `pattern` parses patterns;
 //! - `strings` parses strings, static strings and enum tags.
 //!
+//! # Conventions
+//!
+//! Each parsing function implements a rule of the grammar, given in its documentation. To keep
+//! them close to the rules:
+//!
+//! - keyword and punctuation tokens are written as they are spelled, with the `T!` macro
+//!   (`T![let]`, `T![=>]`, `T!['{']`);
+//! - `bump(kind)` consumes a token known to be there (a function starting with `bump` must only
+//!   be called at that token), while `expect(kind)` fails if the token is missing;
+//! - combinators take care of the bookkeeping: delimiters (`delimited`, `terminated`), recovery
+//!   points (`recovering`), comma-separated lists (`list`, see `List` for the table of all the
+//!   lists of the grammar), optional parts (`after`), positions (`spanned`) and conversions of
+//!   uniterms (`as_term`, `as_type`);
+//! - building ASTs that takes more than a constructor is done by separate functions, outside the
+//!   parsing functions.
+//!
 //! # Error recovery
 //!
 //! The parser never gives up on a term: it reports errors and produces an AST in which the parts
@@ -55,7 +71,7 @@ mod strings;
 mod tokens;
 mod types;
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, convert::Infallible};
 
 use crate::{
     ErrorTolerantParser, ExtendedTerm,
@@ -540,43 +556,54 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         f(self).map_err(|error| self.recover(error, start, depth))
     }
 
-    /// `<item>,*`: a comma-separated list, with an optional trailing comma, that ends before one
-    /// of the tokens `ends` (which isn't consumed). Each item is a recovery point: a broken item
-    /// is dropped.
-    fn comma_list<T>(
+    /// `<item>,*`: a comma-separated list (see [List]).
+    fn list<T>(
         &mut self,
-        ends: impl Into<TokenSet>,
-        mut item: impl FnMut(&mut Self) -> PResult<T>,
-    ) -> Vec<T> {
-        let ends = ends.into();
-        let mut items = Vec::new();
+        list: List,
+        item: impl FnMut(&mut Self) -> PResult<T>,
+    ) -> PResult<Vec<T>> {
+        let (items, _) = self.list_with_tail(list, item, |_| Ok(None::<Infallible>))?;
+        Ok(items)
+    }
 
+    /// `<item>,* [<tail>]`: a comma-separated list (see [List]) that may end with a special
+    /// element, such as the `..` of a record pattern. Where an item may start, `tail` parses the
+    /// tail if it's there, or returns `None`.
+    fn list_with_tail<T, U>(
+        &mut self,
+        list: List,
+        mut item: impl FnMut(&mut Self) -> PResult<T>,
+        mut tail: impl FnMut(&mut Self) -> PResult<Option<U>>,
+    ) -> PResult<(Vec<T>, Option<U>)> {
+        let ends = list.ends();
+        let mut items = Vec::new();
         let mut progress = Progress::default();
 
         while !self.at_any(ends) {
             progress.check(self);
 
-            if let Ok(item) = self.recovering(&mut item) {
-                items.push(item);
+            if let Some(tail) = tail(self)? {
+                return Ok((items, Some(tail)));
             }
 
-            if !self.list_separator(T![,], ends) {
-                break;
+            if list.recovers() {
+                if let Ok(item) = self.recovering(&mut item) {
+                    items.push(item);
+                }
+
+                if !self.list_separator(T![,], ends) {
+                    break;
+                }
+            } else {
+                items.push(item(self)?);
+
+                if !self.eat(T![,]) {
+                    break;
+                }
             }
         }
 
-        items
-    }
-
-    /// `<opening> <item>,* <closing>`: a comma-separated list between delimiters (see
-    /// [Self::comma_list]).
-    fn delimited_list<T>(
-        &mut self,
-        opening: TokenKind,
-        closing: TokenKind,
-        item: impl FnMut(&mut Self) -> PResult<T>,
-    ) -> PResult<Vec<T>> {
-        self.delimited(opening, closing, |p| Ok(p.comma_list(closing, item)))
+        Ok((items, None))
     }
 
     /// Parse with `f`, and return the result with its position, from the current token to the
@@ -736,6 +763,52 @@ entry_point!(
 );
 
 /// The position of a lexical error.
+/// The comma-separated lists of the grammar, which all accept a trailing comma (see
+/// [Parser::list]).
+#[derive(Clone, Copy, Debug)]
+enum List {
+    /// `match { <branch>,* }`.
+    MatchBranches,
+    /// `[ <term>,* ]`.
+    ArrayElements,
+    /// `[| <enum row>,* [; <tail>] |]`.
+    EnumRows,
+    /// `{ <field decl>,* [..] [; <tail>] }`.
+    RecordFields,
+    /// `include [ <ident>,* ]`.
+    Includes,
+    /// `{ <field pattern>,* [.. [<ident>]] }`.
+    RecordPatternFields,
+    /// `[ <pattern>,* [.. [<ident>]] ]`.
+    ArrayPatternElements,
+}
+
+impl List {
+    /// The tokens that end the list, which aren't consumed: the closing delimiter, and what may
+    /// follow the last item.
+    fn ends(self) -> TokenSet {
+        match self {
+            List::MatchBranches | List::RecordPatternFields => T!['}'].into(),
+            List::ArrayElements | List::Includes | List::ArrayPatternElements => T![']'].into(),
+            List::EnumRows => [T!["|]"], T![;]].into(),
+            List::RecordFields => [T!['}'], T![;]].into(),
+        }
+    }
+
+    /// Whether the items of the list are recovery points. In such a list, a broken item is
+    /// reported and dropped (unless the item handles the error itself), and a missing comma is
+    /// reported and skipped (see [Parser::list_separator]). Otherwise, errors propagate to the
+    /// enclosing recovery point, and a missing comma ends the list.
+    ///
+    /// Patterns aren't recovery points: a broken pattern breaks the construct that contains it.
+    fn recovers(self) -> bool {
+        match self {
+            List::MatchBranches | List::ArrayElements | List::EnumRows | List::RecordFields => true,
+            List::Includes | List::RecordPatternFields | List::ArrayPatternElements => false,
+        }
+    }
+}
+
 /// A guard against loops that don't consume anything, which would loop forever (as in Ruff's
 /// parser). Call [Progress::check] at the start of each iteration: in debug builds, it panics if
 /// no token was consumed since the previous iteration.

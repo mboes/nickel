@@ -15,7 +15,7 @@
 //!   or `include`), unless it has an alias.
 
 use super::{
-    PResult, Parser,
+    List, PResult, Parser,
     expr::IDENT,
     tokens::{T, TokenKind as K, TokenSet},
 };
@@ -341,33 +341,20 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// `{ <field pattern>, ..., [.. [<ident>]] }`.
+    /// `{ <field pattern>,* [.. [<ident>]] }`.
     fn record_pattern(&mut self) -> PResult<RecordPattern<'ast>> {
         let start = self.start();
-        self.expect(T!['{'])?;
-        self.open(T!['}']);
-
-        let mut patterns = Vec::new();
-        let mut tail = TailPattern::Empty;
-
-        while !self.at(T!['}']) {
-            if let Some(ellipsis) = self.ellipsis()? {
-                tail = ellipsis;
-                break;
-            }
-
-            patterns.push(self.field_pattern()?);
-
-            if !self.eat(T![,]) {
-                break;
-            }
-        }
-
-        self.close(T!['}']);
+        let (patterns, tail) = self.delimited(T!['{'], T!['}'], |p| {
+            p.list_with_tail(
+                List::RecordPatternFields,
+                Self::field_pattern,
+                Self::ellipsis,
+            )
+        })?;
 
         let pattern = RecordPattern {
             patterns: self.alloc.alloc_many(patterns),
-            tail,
+            tail: tail.unwrap_or(TailPattern::Empty),
             pos: self.pos_from(start),
         };
 
@@ -416,33 +403,16 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
-    /// `[ <pattern>, ..., [.. [<ident>]] ]`.
+    /// `[ <pattern>,* [.. [<ident>]] ]`.
     fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
         let start = self.start();
-        self.expect(T!['['])?;
-        self.open(T![']']);
-
-        let mut patterns = Vec::new();
-        let mut tail = TailPattern::Empty;
-
-        while !self.at(T![']']) {
-            if let Some(ellipsis) = self.ellipsis()? {
-                tail = ellipsis;
-                break;
-            }
-
-            patterns.push(self.pattern()?);
-
-            if !self.eat(T![,]) {
-                break;
-            }
-        }
-
-        self.close(T![']']);
+        let (patterns, tail) = self.delimited(T!['['], T![']'], |p| {
+            p.list_with_tail(List::ArrayPatternElements, Self::pattern, Self::ellipsis)
+        })?;
 
         Ok(ArrayPattern {
             patterns: self.alloc.alloc_many(patterns),
-            tail,
+            tail: tail.unwrap_or(TailPattern::Empty),
             pos: self.pos_from(start),
         })
     }

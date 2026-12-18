@@ -1,6 +1,6 @@
 //! Types: `forall`, type atoms (builtin types, enum types, dictionaries and wildcards).
 
-use super::{PResult, Parser, expr::ATOM_START, tokens::T};
+use super::{List, PResult, Parser, expr::ATOM_START, tokens::T};
 
 use crate::{
     ast::{
@@ -102,7 +102,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `[| <enum row>,* [; <ident>] |]`.
     fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
         self.delimited(T!["[|"], T!["|]"], |p| {
-            let rows = p.comma_list([T!["|]"], T![;]], Self::enum_row);
+            let rows = p.list(List::EnumRows, Self::enum_row)?;
             let tail = p.after(T![;], Self::ident)?;
             Ok(mk_enum_type(p.alloc, rows, tail))
         })

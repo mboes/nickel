@@ -4,7 +4,7 @@
 use std::iter;
 
 use super::{
-    PResult, Parser,
+    List, PResult, Parser,
     tokens::{PrimOpSyntax, T, TokenKind as K, TokenSet, primop_syntax},
 };
 
@@ -638,7 +638,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             // match { 'A => 1, { => 2, 'C => 3 }
             T![match] => {
                 self.bump(T![match]);
-                let branches = self.delimited_list(T!['{'], T!['}'], Self::match_branch)?;
+                let branches = self.delimited(T!['{'], T!['}'], |p| {
+                    p.list(List::MatchBranches, Self::match_branch)
+                })?;
 
                 Ok(UniTerm::from(self.alloc.match_expr(branches)))
             }
@@ -801,7 +803,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             // test_err recover_array_element
             // [1, 2 +, 3]
             T!['['] => {
-                let elts = self.delimited_list(T!['['], T![']'], |p| Ok(p.term()))?;
+                let elts = self.delimited(T!['['], T![']'], |p| {
+                    p.list(List::ArrayElements, |p| Ok(p.term()))
+                })?;
                 Ok(UniTerm::from(self.alloc.array(elts)))
             }
             T![Dyn] | T![Number] | T![Bool] | T![String] | T!["[|"] | T!['{'] | T![_] => {

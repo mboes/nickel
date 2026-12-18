@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::{
-    PResult, Parser, Progress,
+    List, PResult, Parser, Progress,
     expr::{EXTENDED_IDENT, STRING_START},
     tokens::{T, TokenKind as K},
 };
@@ -24,60 +24,76 @@ use crate::{
 };
 
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
-    /// `{ <field decl>, ..., [..] [; <tail>] }`: a record literal or a record type.
+    /// `{ <field decl>,* [..] [; <tail>] }`: a record literal or a record type.
     pub(super) fn uni_record(&mut self) -> PResult<UniRecord<'ast>> {
-        self.expect(T!['{'])?;
-        self.open(T!['}']);
+        let (decls, pos_ellipsis, tail) = self.delimited(T!['{'], T!['}'], |p| {
+            let (decls, ellipsis) = p.list_with_tail(
+                List::RecordFields,
+                Self::record_field,
+                Self::record_ellipsis,
+            )?;
+            let tail = if p.at(T![;]) {
+                Some(p.spanned(Self::record_tail)?)
+            } else {
+                None
+            };
 
-        let mut decls = Vec::new();
-        let mut pos_ellipsis = TermPos::None;
+            Ok((decls, ellipsis.unwrap_or(TermPos::None), tail))
+        })?;
 
-        while !self.at(T!['}']) && !self.at(T![;]) {
-            if self.at(T![..]) {
-                let start = self.start();
-                self.bump(T![..]);
-                pos_ellipsis = self.pos_from(start);
-                break;
-            }
+        let (fields, includes) = self.split_field_decls(decls);
 
-            // test_err recover_record_field_value
-            // { a = 1, b = , c = 3 }
+        Ok(UniRecord {
+            fields,
+            includes,
+            tail,
+            open: pos_ellipsis.is_def(),
+            pos: TermPos::None,
+            pos_ellipsis,
+        })
+    }
 
-            // test_err recover_record_missing_comma
-            // { a = 1 b = 2, c = 3 }
+    // test_err recover_record_field_value
+    // { a = 1, b = , c = 3 }
 
-            // test_err recover_record_incomplete_path
-            // { a.b. }
+    // test_err recover_record_missing_comma
+    // { a = 1 b = 2, c = 3 }
 
-            // A field is a recovery point: a broken field is replaced by a field whose path is an
-            // error node.
-            match self.recovering(Self::field_decl) {
-                Ok(decl) => decls.push(decl),
-                Err(error) => {
-                    decls.push(FieldDecl::Def(FieldDef {
-                        pos: error.pos,
-                        path: self.alloc.alloc_singleton(FieldPathElem::Expr(error)),
-                        metadata: Default::default(),
-                        value: None,
-                        #[cfg(feature = "incremental-experimental")]
-                        semantic_hash: Default::default(),
-                    }));
-                }
-            }
+    // test_err recover_record_incomplete_path
+    // { a.b. }
 
-            if !self.list_separator(T![,], [T!['}'], T![;]].into()) {
-                break;
-            }
-        }
+    /// A field declaration, as a recovery point: contrary to the items of other lists, a broken
+    /// field isn't dropped, but replaced by a field whose path is an error node.
+    fn record_field(&mut self) -> PResult<FieldDecl<'ast>> {
+        Ok(self.recovering(Self::field_decl).unwrap_or_else(|error| {
+            FieldDecl::Def(FieldDef {
+                pos: error.pos,
+                path: self.alloc.alloc_singleton(FieldPathElem::Expr(error)),
+                metadata: Default::default(),
+                value: None,
+                #[cfg(feature = "incremental-experimental")]
+                semantic_hash: Default::default(),
+            })
+        }))
+    }
 
-        let tail = if self.at(T![;]) {
-            Some(self.spanned(Self::record_tail)?)
+    /// `..`, which makes a record type open, if present. Returns its position.
+    fn record_ellipsis(&mut self) -> PResult<Option<TermPos>> {
+        let start = self.start();
+
+        if self.eat(T![..]) {
+            Ok(Some(self.pos_from(start)))
         } else {
-            None
-        };
+            Ok(None)
+        }
+    }
 
-        self.close(T!['}']);
-
+    /// Split field declarations into field definitions and includes. Duplicate includes, and
+    /// fields that are both defined and included, are reported. Duplicate includes are dropped.
+    fn split_field_decls(
+        &mut self,
+        decls: Vec<FieldDecl<'ast>>,
+    ) -> (Vec<FieldDef<'ast>>, Vec<Include<'ast>>) {
         // We expect `includes` to be much less common than field definitions, and `includes` to
         // be at most a few fields.
         let mut fields = Vec::with_capacity(decls.len());
@@ -91,8 +107,6 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         // identifier, which is what we want.
         let mut defs_seen: HashSet<LocIdent> = HashSet::new();
         let mut includes_seen: HashSet<LocIdent> = HashSet::new();
-
-        // Duplicate declarations are reported, and the duplicate includes are dropped.
         let mut errors = Vec::new();
 
         let mut handle_include = |include: Include<'ast>| {
@@ -134,14 +148,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             });
         }
 
-        Ok(UniRecord {
-            fields,
-            includes,
-            tail,
-            open: pos_ellipsis.is_def(),
-            pos: TermPos::None,
-            pos_ellipsis,
-        })
+        (fields, includes)
     }
 
     /// `; <ident>` or `; Dyn`, the tail of a record type.
@@ -172,23 +179,18 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             match self.nth(1) {
                 T!['['] => {
                     self.bump(T![include]);
-                    self.bump(T!['[']);
-                    self.open(T![']']);
-                    let mut list = Vec::new();
+                    let idents = self.delimited(T!['['], T![']'], |p| {
+                        p.list(List::Includes, Self::extended_ident)
+                    })?;
 
-                    while !self.at(T![']']) {
-                        let ident = self.extended_ident()?;
-                        list.push(Include {
+                    let list = idents
+                        .into_iter()
+                        .map(|ident| Include {
                             ident,
                             metadata: FieldMetadata::default(),
-                        });
+                        })
+                        .collect();
 
-                        if !self.eat(T![,]) {
-                            break;
-                        }
-                    }
-
-                    self.close(T![']']);
                     return Ok(FieldDecl::IncludeList(list));
                 }
                 next if EXTENDED_IDENT.contains(next) => {
