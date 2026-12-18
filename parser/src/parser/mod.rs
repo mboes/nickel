@@ -95,6 +95,8 @@ pub(crate) struct Parser<'input, 'ast, 'a> {
     lexer_done: bool,
     /// The end of the last consumed token.
     prev_end: usize,
+    /// The number of tokens consumed so far (see [Progress]).
+    consumed: usize,
     /// The counter used to give unique identifiers to type wildcards `_`.
     next_wildcard_id: usize,
     /// The errors reported so far.
@@ -120,6 +122,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             lookahead: VecDeque::new(),
             lexer_done: false,
             prev_end: 0,
+            consumed: 0,
             next_wildcard_id: 0,
             errors: Vec::new(),
             last_error_at: None,
@@ -203,27 +206,53 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
             .map_or(self.prev_end, |lexeme| lexeme.start)
     }
 
-    /// Consume the current token and return it.
+    /// Consume the current token, which is known to be of kind `kind`, and return it. Use
+    /// [Self::expect] instead if the token may be of another kind.
+    ///
+    /// A parsing function that starts with `bump(kind)` must only be called when the current
+    /// token is of kind `kind`.
     ///
     /// # Panics
     ///
-    /// Panics at the end of the input or on a lexical error. Only call [Self::bump] after having
-    /// checked the kind of the current token.
-    fn bump(&mut self) -> Token<'input> {
+    /// Panics if the current token isn't of kind `kind` (in debug builds).
+    fn bump(&mut self, kind: TokenKind) -> Token<'input> {
+        debug_assert_eq!(self.peek(), kind, "bump() called on an unexpected token");
+        self.bump_any()
+    }
+
+    /// Consume the current token, whatever its kind, and return it.
+    ///
+    /// # Panics
+    ///
+    /// Panics at the end of the input or on a lexical error. Only call [Self::bump_any] after
+    /// having checked the kind of the current token.
+    fn bump_any(&mut self) -> Token<'input> {
         self.fill(0);
         let lexeme = self
             .lookahead
             .pop_front()
-            .expect("bump() called at the end of the input");
+            .expect("bump_any() called at the end of the input");
         self.prev_end = lexeme.end;
+        self.consumed += 1;
         self.expected = TokenSet::default();
-        lexeme.token.expect("bump() called on a lexical error")
+        lexeme.token.expect("bump_any() called on a lexical error")
     }
 
     /// Consume the current token if it is of the given kind.
     fn eat(&mut self, kind: TokenKind) -> bool {
         if self.at(kind) {
-            self.bump();
+            self.bump(kind);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Consume the current token and the next one if they are of the given kinds, as `| doc`.
+    fn eat_pair(&mut self, first: TokenKind, second: TokenKind) -> bool {
+        if self.at(first) && self.nth(1) == second {
+            self.bump(first);
+            self.bump(second);
             true
         } else {
             false
@@ -233,7 +262,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     /// Consume the current token, which must be of the given kind.
     fn expect(&mut self, kind: TokenKind) -> PResult<Token<'input>> {
         if self.at(kind) {
-            Ok(self.bump())
+            Ok(self.bump(kind))
         } else {
             Err(self.unexpected())
         }
@@ -430,7 +459,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
                 _ => (),
             }
 
-            self.bump();
+            self.bump_any();
         }
     }
 
@@ -522,7 +551,11 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         let ends = ends.into();
         let mut items = Vec::new();
 
+        let mut progress = Progress::default();
+
         while !self.at_any(ends) {
+            progress.check(self);
+
             if let Ok(item) = self.recovering(&mut item) {
                 items.push(item);
             }
@@ -703,6 +736,24 @@ entry_point!(
 );
 
 /// The position of a lexical error.
+/// A guard against loops that don't consume anything, which would loop forever (as in Ruff's
+/// parser). Call [Progress::check] at the start of each iteration: in debug builds, it panics if
+/// no token was consumed since the previous iteration.
+#[derive(Default)]
+struct Progress(Option<usize>);
+
+impl Progress {
+    fn check(&mut self, parser: &Parser<'_, '_, '_>) {
+        debug_assert_ne!(
+            self.0,
+            Some(parser.consumed),
+            "the parser is stuck in a loop at offset {}",
+            parser.prev_end
+        );
+        self.0 = Some(parser.consumed);
+    }
+}
+
 fn lexical_error_offset(error: &LexicalError) -> usize {
     match error {
         LexicalError::UnmatchedCloseBrace(offset)

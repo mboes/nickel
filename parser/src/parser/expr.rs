@@ -131,16 +131,55 @@ const CURRIED_OP: TokenSet = TokenSet::new(&[
     T![.],
 ]);
 
-/// Precedence levels of infix expressions, from the tightest (applications are level 0) to the
-/// loosest. Prefix operators take an operand of their own level (`- - x` and `!!x` are valid),
-/// left-associative binary operators a right operand of the level below, and the
-/// right-associative arrow a right operand of its own level. See [BinOp::of] for the levels of
-/// binary operators.
-mod level {
-    pub const NEG: u8 = 1;
-    pub const NOT: u8 = 5;
-    pub const ARROW: u8 = 11;
-    pub const MAX: u8 = ARROW;
+/// Precedence levels of infix expressions, from the tightest to the loosest. Prefix operators
+/// take an operand of their own level (`- - x` and `!!x` are valid), left-associative binary
+/// operators a right operand of the next tighter level, and the right-associative arrow a right
+/// operand of its own level.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Prec {
+    /// Applications `f x`.
+    App,
+    /// `-x`.
+    Neg,
+    /// `++` and `@`.
+    Concat,
+    /// `*`, `/` and `%`.
+    Mul,
+    /// `+` and `-`.
+    Add,
+    /// `!x`.
+    Not,
+    /// `&` and `|>`.
+    Merge,
+    /// `<`, `<=`, `>` and `>=`.
+    Compare,
+    /// `==` and `!=`.
+    Eq,
+    /// `&&`.
+    And,
+    /// `||`.
+    Or,
+    /// `->`.
+    Arrow,
+}
+
+impl Prec {
+    /// The next tighter level.
+    fn tighter(self) -> Prec {
+        match self {
+            Prec::App | Prec::Neg => Prec::App,
+            Prec::Concat => Prec::Neg,
+            Prec::Mul => Prec::Concat,
+            Prec::Add => Prec::Mul,
+            Prec::Not => Prec::Add,
+            Prec::Merge => Prec::Not,
+            Prec::Compare => Prec::Merge,
+            Prec::Eq => Prec::Compare,
+            Prec::And => Prec::Eq,
+            Prec::Or => Prec::And,
+            Prec::Arrow => Prec::Or,
+        }
+    }
 }
 
 /// A binary infix operator.
@@ -160,28 +199,31 @@ enum BinOp {
 
 impl BinOp {
     /// The operator corresponding to a token kind, and its precedence level.
-    fn of(kind: K) -> Option<(BinOp, u8)> {
+    fn of(kind: K) -> Option<(BinOp, Prec)> {
         use crate::ast::MergeKind;
 
         let op = match kind {
-            T![++] => (BinOp::PrimOp(PrimOp::StringConcat), 2),
-            T![@] => (BinOp::PrimOp(PrimOp::ArrayConcat), 2),
-            T![*] => (BinOp::PrimOp(PrimOp::Mult), 3),
-            T![/] => (BinOp::PrimOp(PrimOp::Div), 3),
-            T![%] => (BinOp::PrimOp(PrimOp::Modulo), 3),
-            T![+] => (BinOp::PrimOp(PrimOp::Plus), 4),
-            T![-] => (BinOp::PrimOp(PrimOp::Sub), 4),
-            T![&] => (BinOp::PrimOp(PrimOp::Merge(MergeKind::Standard)), 6),
-            T![|>] => (BinOp::ReverseApp, 6),
-            T![<] => (BinOp::PrimOp(PrimOp::LessThan), 7),
-            T![<=] => (BinOp::PrimOp(PrimOp::LessOrEq), 7),
-            T![>] => (BinOp::PrimOp(PrimOp::GreaterThan), 7),
-            T![>=] => (BinOp::PrimOp(PrimOp::GreaterOrEq), 7),
-            T![==] => (BinOp::PrimOp(PrimOp::Eq), 8),
-            T![!=] => (BinOp::NotEqual, 8),
-            T![&&] => (BinOp::Lazy(PrimOp::BoolAnd), 9),
-            T![||] => (BinOp::Lazy(PrimOp::BoolOr), 10),
-            T![->] => (BinOp::Arrow, level::ARROW),
+            T![++] => (BinOp::PrimOp(PrimOp::StringConcat), Prec::Concat),
+            T![@] => (BinOp::PrimOp(PrimOp::ArrayConcat), Prec::Concat),
+            T![*] => (BinOp::PrimOp(PrimOp::Mult), Prec::Mul),
+            T![/] => (BinOp::PrimOp(PrimOp::Div), Prec::Mul),
+            T![%] => (BinOp::PrimOp(PrimOp::Modulo), Prec::Mul),
+            T![+] => (BinOp::PrimOp(PrimOp::Plus), Prec::Add),
+            T![-] => (BinOp::PrimOp(PrimOp::Sub), Prec::Add),
+            T![&] => (
+                BinOp::PrimOp(PrimOp::Merge(MergeKind::Standard)),
+                Prec::Merge,
+            ),
+            T![|>] => (BinOp::ReverseApp, Prec::Merge),
+            T![<] => (BinOp::PrimOp(PrimOp::LessThan), Prec::Compare),
+            T![<=] => (BinOp::PrimOp(PrimOp::LessOrEq), Prec::Compare),
+            T![>] => (BinOp::PrimOp(PrimOp::GreaterThan), Prec::Compare),
+            T![>=] => (BinOp::PrimOp(PrimOp::GreaterOrEq), Prec::Compare),
+            T![==] => (BinOp::PrimOp(PrimOp::Eq), Prec::Eq),
+            T![!=] => (BinOp::NotEqual, Prec::Eq),
+            T![&&] => (BinOp::Lazy(PrimOp::BoolAnd), Prec::And),
+            T![||] => (BinOp::Lazy(PrimOp::BoolOr), Prec::Or),
+            T![->] => (BinOp::Arrow, Prec::Arrow),
             _ => return None,
         };
 
@@ -269,7 +311,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `<term> <terminator>`, such as the condition of an `if`, which ends with `then` (see
     /// [Self::terminated]).
-    fn term_until(&mut self, terminator: K) -> Ast<'ast> {
+    pub(super) fn term_until(&mut self, terminator: K) -> Ast<'ast> {
         self.open(terminator);
         let term = self.term();
         self.close(terminator);
@@ -328,7 +370,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `let [rec] <bindings> in <body>`. If `allow_toplevel` is set, also accept a single binding
     /// without `in` at the end of the input, as in the REPL.
     fn let_expr(&mut self, allow_toplevel: bool) -> PResult<LetOrToplevel<'ast>> {
-        self.expect(T![let])?;
+        self.bump(T![let]);
         self.open(T![in]);
         let rec = self.eat(T![rec]);
         let mut bindings = Vec::new();
@@ -406,7 +448,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `fun <pattern>+ => <term>`.
     fn fun(&mut self) -> PResult<UniTerm<'ast>> {
-        self.expect(T![fun])?;
+        self.bump(T![fun]);
         let mut args = vec![self.pattern_fun()?];
 
         while !self.eat(T![=>]) {
@@ -423,7 +465,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `if <term> then <term> else <term>`.
     fn if_then_else(&mut self) -> PResult<UniTerm<'ast>> {
-        self.expect(T![if])?;
+        self.bump(T![if]);
         let cond = self.term_until(T![then]);
         let then_branch = self.term_until(T![else]);
         let else_branch = self.term();
@@ -437,7 +479,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `import "<path>"`, `import "<path>" as '<Format>` or `import <package>`.
     fn import(&mut self) -> PResult<UniTerm<'ast>> {
-        self.expect(T![import])?;
+        self.bump(T![import]);
 
         if self.at(T!['"']) {
             let start = self.start();
@@ -473,18 +515,18 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// let-bindings, functions, conditionals, imports and `forall`s. This is what can appear in a
     /// type annotation.
     pub(super) fn infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
-        self.infix(level::MAX)
+        self.infix(Prec::Arrow)
     }
 
-    /// An infix expression whose operators have at most the precedence level `max` (see
-    /// [level]). We use Pratt parsing.
-    fn infix(&mut self, max: u8) -> PResult<UniTerm<'ast>> {
+    /// An infix expression whose operators are at most as loose as `max` (see [Prec]). We use
+    /// Pratt parsing.
+    fn infix(&mut self, max: Prec) -> PResult<UniTerm<'ast>> {
         let start = self.start();
 
         let mut lhs = match self.peek() {
-            T![-] if max >= level::NEG => {
-                self.bump();
-                let operand = self.as_term(|p| p.infix(level::NEG))?;
+            T![-] if max >= Prec::Neg => {
+                self.bump(T![-]);
+                let operand = self.as_term(|p| p.infix(Prec::Neg))?;
 
                 UniTerm::from(primop_app!(
                     self.alloc,
@@ -493,9 +535,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     operand
                 ))
             }
-            T![!] if max >= level::NOT => {
-                self.bump();
-                let operand = self.as_term(|p| p.infix(level::NOT))?;
+            T![!] if max >= Prec::Not => {
+                self.bump(T![!]);
+                let operand = self.as_term(|p| p.infix(Prec::Not))?;
 
                 UniTerm::from(self.alloc.prim_op(PrimOp::BoolNot, iter::once(operand)))
             }
@@ -505,20 +547,17 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         loop {
             self.expecting(BINARY_OPERATORS);
 
-            let Some((op, op_level)) = BinOp::of(self.peek()).filter(|(_, level)| *level <= max)
-            else {
+            let Some((op, prec)) = BinOp::of(self.peek()).filter(|&(_, prec)| prec <= max) else {
                 break;
             };
 
-            let rhs_max = match op {
-                BinOp::Arrow => level::ARROW,
-                _ => op_level - 1,
-            };
-
+            // The left operand is converted before consuming the operator, so that its position
+            // ends before the operator.
             lhs = if let BinOp::Arrow = op {
+                // `->` is right-associative.
                 let lhs = self.type_from(lhs, start);
-                self.bump();
-                let rhs = self.as_type(|p| p.infix(rhs_max))?;
+                self.bump(T![->]);
+                let rhs = self.as_type(|p| p.infix(Prec::Arrow))?;
 
                 UniTerm::from(Type::from(TypeF::Arrow(
                     self.alloc.alloc(lhs),
@@ -526,8 +565,8 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 )))
             } else {
                 let lhs = self.term_from(lhs, start);
-                self.bump();
-                let rhs = self.as_term(|p| p.infix(rhs_max))?;
+                self.bump_any();
+                let rhs = self.as_term(|p| p.infix(prec.tighter()))?;
 
                 UniTerm::from(match op {
                     BinOp::PrimOp(op) => primop_app!(self.alloc, op, lhs, rhs),
@@ -584,7 +623,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         match self.peek() {
             T![Array] => {
                 let typ = self.spanned_type(|p| {
-                    p.bump();
+                    p.bump(T![Array]);
                     let arg = p.as_type(Self::atom)?;
                     Ok(TypeF::Array(p.alloc.alloc(arg)))
                 })?;
@@ -598,7 +637,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             // test_err recover_match_branch_pattern
             // match { 'A => 1, { => 2, 'C => 3 }
             T![match] => {
-                self.bump();
+                self.bump(T![match]);
                 let branches = self.delimited_list(T!['{'], T!['}'], Self::match_branch)?;
 
                 Ok(UniTerm::from(self.alloc.match_expr(branches)))
@@ -610,7 +649,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// A primitive operator applied to its arguments, such as `%array/map% f xs`.
     fn primop_app(&mut self) -> PResult<UniTerm<'ast>> {
         let start = self.start();
-        let syntax = match self.bump() {
+        let syntax = match self.bump(K::PrimOp) {
             Token::Normal(token) => primop_syntax(&token),
             _ => None,
         };
@@ -672,7 +711,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         while self.at(T![.]) {
             let record = self.term_from(atom, start);
             let dot_start = self.start();
-            self.bump();
+            self.bump(T![.]);
 
             let node = if self.at_any(EXTENDED_IDENT) {
                 let field = self.extended_ident()?;
@@ -700,11 +739,11 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn atom_base(&mut self) -> PResult<UniTerm<'ast>> {
         match self.peek() {
             T!['('] => {
-                if CURRIED_OP.contains(self.nth(1)) && self.nth(2) == T![')'] {
-                    self.bump();
+                if self.at_curried_op() {
+                    self.bump(T!['(']);
                     let start = self.start();
                     let op = self.peek();
-                    self.bump();
+                    self.bump_any();
                     let pos = self.pos_from(start);
                     let node = match op {
                         T![|>] => ExtendedInfixOp::ReverseApp.eta_expand(self.alloc, pos),
@@ -718,7 +757,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                             _ => unreachable!("all curried operators are handled"),
                         },
                     };
-                    self.bump();
+                    self.bump(T![')']);
 
                     Ok(UniTerm::from(node.spanned(pos)))
                 } else {
@@ -732,25 +771,16 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 }
             }
             K::NumLiteral => {
-                let number = match self.bump() {
-                    Token::Normal(
-                        NormalToken::DecNumLiteral(n)
-                        | NormalToken::HexNumLiteral(n)
-                        | NormalToken::OctNumLiteral(n)
-                        | NormalToken::BinNumLiteral(n),
-                    ) => n,
-                    _ => unreachable!(),
-                };
-
+                let number = self.number_literal();
                 Ok(UniTerm::from(self.alloc.number(number)))
             }
             T![null] => {
-                self.bump();
+                self.bump(T![null]);
                 Ok(UniTerm::from(Node::Null))
             }
             T![true] | T![false] => {
                 let value = self.peek() == T![true];
-                self.bump();
+                self.bump_any();
                 Ok(UniTerm::from(Node::Bool(value)))
             }
             T!['"'] | K::MultiStringStart | K::SymbolicStringStart => {
@@ -760,7 +790,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             K::Identifier | T![or] | T![as] | T![include] => {
                 Ok(UniTerm::from(UniTermNode::Var(self.ident()?)))
             }
-            T!['{'] if !(self.nth(1) == T![_] && matches!(self.nth(2), T![:] | T![|])) => {
+            T!['{'] if !self.at_dict_type() => {
                 let (record, pos) = self.spanned(Self::uni_record)?;
                 Ok(UniTerm::from(UniTermNode::Record(record.with_pos(pos))))
             }
@@ -785,28 +815,56 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Identifiers
+    // Lookahead
     // ---------------------------------------------------------------------------------------
+
+    /// Whether the input starts with a curried operator, as in `(+)`.
+    fn at_curried_op(&mut self) -> bool {
+        self.peek() == T!['('] && CURRIED_OP.contains(self.nth(1)) && self.nth(2) == T![')']
+    }
+
+    /// Whether the input starts with a dictionary type `{ _ : ...` or `{ _ | ...`, rather than a
+    /// record.
+    pub(super) fn at_dict_type(&mut self) -> bool {
+        self.peek() == T!['{'] && self.nth(1) == T![_] && matches!(self.nth(2), T![:] | T![|])
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Identifiers and literals
+    // ---------------------------------------------------------------------------------------
+
+    /// A number literal.
+    pub(super) fn number_literal(&mut self) -> Number {
+        match self.bump(K::NumLiteral) {
+            Token::Normal(
+                NormalToken::DecNumLiteral(n)
+                | NormalToken::HexNumLiteral(n)
+                | NormalToken::OctNumLiteral(n)
+                | NormalToken::BinNumLiteral(n),
+            ) => n,
+            _ => unreachable!(),
+        }
+    }
 
     /// An identifier, including the contextual keywords `or`, `as` and `include`.
     pub(super) fn ident(&mut self) -> PResult<LocIdent> {
         let start = self.start();
 
         let label = match self.peek() {
-            K::Identifier => match self.bump() {
+            K::Identifier => match self.bump(K::Identifier) {
                 Token::Normal(NormalToken::Identifier(id)) => id,
                 _ => unreachable!(),
             },
             T![or] => {
-                self.bump();
+                self.bump(T![or]);
                 "or"
             }
             T![as] => {
-                self.bump();
+                self.bump(T![as]);
                 "as"
             }
             T![include] => {
-                self.bump();
+                self.bump(T![include]);
                 "include"
             }
             _ => {
@@ -835,7 +893,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         };
 
         let start = self.start();
-        self.bump();
+        self.bump_any();
         Ok(self.spanned_ident(label, start))
     }
 }

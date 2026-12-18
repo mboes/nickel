@@ -41,7 +41,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `forall <ident>+ . <type>`.
     pub(super) fn forall(&mut self) -> PResult<TypeUnr<'ast>> {
-        self.expect(T![forall])?;
+        self.bump(T![forall]);
         let mut vars = vec![self.ident()?];
 
         while !self.eat(T![.]) {
@@ -69,7 +69,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             _ => return Err(self.unexpected()),
         };
 
-        self.bump();
+        self.bump_any();
         Ok(typ)
     }
 

@@ -17,16 +17,13 @@
 use super::{
     PResult, Parser,
     expr::IDENT,
-    tokens::{TokenKind as K, TokenSet},
+    tokens::{T, TokenKind as K, TokenSet},
 };
 
 use crate::{
-    ast::{
-        Ast,
-        pattern::{
-            ArrayPattern, ConstantPattern, ConstantPatternData, EnumPattern, FieldPattern,
-            OrPattern, Pattern, PatternData, RecordPattern, TailPattern,
-        },
+    ast::pattern::{
+        ArrayPattern, ConstantPattern, ConstantPatternData, EnumPattern, FieldPattern, OrPattern,
+        Pattern, PatternData, RecordPattern, TailPattern,
     },
     identifier::LocIdent,
 };
@@ -63,35 +60,35 @@ impl Ctx {
 
 /// Tokens that start a pattern.
 pub(super) const PATTERN_START: TokenSet = IDENT.union(TokenSet::new(&[
-    K::LBrace,
-    K::LBracket,
-    K::LParen,
-    K::Underscore,
+    T!['{'],
+    T!['['],
+    T!['('],
+    T![_],
     K::RawEnumTag,
     K::StrEnumTagBegin,
-    K::True,
-    K::False,
-    K::Null,
-    K::Minus,
+    T![true],
+    T![false],
+    T![null],
+    T![-],
     K::NumLiteral,
-    K::DoubleQuote,
+    T!['"'],
 ]));
 
 /// Tokens that start the argument of an unparenthesized enum variant pattern, without an alias.
 const ENUM_ARG_START: TokenSet = TokenSet::new(&[
     K::Identifier,
-    K::LBrace,
-    K::LBracket,
-    K::LParen,
-    K::Underscore,
+    T!['{'],
+    T!['['],
+    T!['('],
+    T![_],
     K::RawEnumTag,
     K::StrEnumTagBegin,
-    K::True,
-    K::False,
-    K::Null,
-    K::Minus,
+    T![true],
+    T![false],
+    T![null],
+    T![-],
     K::NumLiteral,
-    K::DoubleQuote,
+    T!['"'],
 ]);
 
 /// The data of a pattern, together with what we need to know to decide how it combines with what
@@ -134,13 +131,18 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `<ident> @`, if present.
     fn alias(&mut self) -> PResult<Option<LocIdent>> {
-        if self.at_any(IDENT) && self.nth(1) == K::At {
+        if self.at_alias() {
             let alias = self.ident()?;
-            self.bump();
+            self.bump(T![@]);
             Ok(Some(alias))
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the input starts with an alias `<ident> @`.
+    fn at_alias(&mut self) -> bool {
+        self.at_any(IDENT) && self.nth(1) == T![@]
     }
 
     /// The data of a pattern, which can be an or-pattern if the context allows it. Also returns
@@ -152,7 +154,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             Element::Data {
                 data,
                 unparenthesized_variant,
-            } if !(ctx.unparenthesized_or() && self.at(K::Or)) => {
+            } if !(ctx.unparenthesized_or() && self.at(T![or])) => {
                 return Ok((data, unparenthesized_variant));
             }
             Element::Data { data, .. } => {
@@ -161,7 +163,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                     data,
                     pos: self.pos_from(start),
                 };
-                self.bump();
+                self.bump(T![or]);
                 pattern
             }
             Element::TagBranch(pattern) => pattern,
@@ -198,7 +200,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                         pos: self.pos_from(branch_start),
                     });
 
-                    if !self.eat(K::Or) {
+                    if !self.eat(T![or]) {
                         break;
                     }
                 }
@@ -214,28 +216,25 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// A single pattern element (without alias), which is not an unparenthesized or-pattern.
     fn element(&mut self, ctx: Ctx) -> PResult<Element<'ast>> {
         let data = match self.peek() {
-            K::LBrace => PatternData::Record(self.alloc.alloc(self.record_pattern()?)),
-            K::LBracket => PatternData::Array(self.alloc.alloc(self.array_pattern()?)),
-            K::True | K::False | K::Null | K::Minus | K::NumLiteral | K::DoubleQuote => {
+            T!['{'] => PatternData::Record(self.alloc.alloc(self.record_pattern()?)),
+            T!['['] => PatternData::Array(self.alloc.alloc(self.array_pattern()?)),
+            T![true] | T![false] | T![null] | T![-] | K::NumLiteral | T!['"'] => {
                 PatternData::Constant(self.alloc.alloc(self.constant_pattern()?))
             }
-            K::Underscore => {
-                self.bump();
+            T![_] => {
+                self.bump(T![_]);
                 PatternData::Wildcard
             }
             K::Identifier => PatternData::Any(self.ident()?),
-            K::Or | K::As | K::Include if ctx != Ctx::EnumArg => PatternData::Any(self.ident()?),
+            T![or] | T![as] | T![include] if ctx != Ctx::EnumArg => PatternData::Any(self.ident()?),
             K::RawEnumTag | K::StrEnumTagBegin => return self.enum_element(ctx),
-            K::LParen => {
-                self.bump();
-                self.open(K::RParen);
-                // Only or-patterns and enum variants written without parentheses are allowed inside
-                // parentheses.
-                let (data, true) = self.pattern_data(Ctx::Parens)? else {
-                    return Err(self.unexpected());
-                };
-                self.close(K::RParen);
-                data
+            // Only or-patterns and enum variants written without parentheses are allowed inside
+            // parentheses.
+            T!['('] => {
+                self.delimited(T!['('], T![')'], |p| match p.pattern_data(Ctx::Parens)? {
+                    (data, true) => Ok(data),
+                    (_, false) => Err(p.unexpected()),
+                })?
             }
             _ => {
                 self.expecting(PATTERN_START);
@@ -269,7 +268,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
             });
         }
 
-        let arg = if self.at(K::Or) && self.nth(1) != K::At {
+        let arg = if self.at(T![or]) && !self.at_alias() {
             let or_start = self.start();
             let or = self.ident()?;
 
@@ -294,7 +293,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 data: PatternData::Any(or),
                 pos: self.pos_from(or_start),
             })
-        } else if self.at_any(ENUM_ARG_START) || (self.at_any(IDENT) && self.nth(1) == K::At) {
+        } else if self.at_any(ENUM_ARG_START) || self.at_alias() {
             Some(self.pattern_in(Ctx::EnumArg)?)
         } else {
             None
@@ -314,19 +313,19 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let start = self.start();
 
         let data = match self.peek() {
-            K::True => {
-                self.bump();
+            T![true] => {
+                self.bump(T![true]);
                 ConstantPatternData::Bool(true)
             }
-            K::False => {
-                self.bump();
+            T![false] => {
+                self.bump(T![false]);
                 ConstantPatternData::Bool(false)
             }
-            K::Null => {
-                self.bump();
+            T![null] => {
+                self.bump(T![null]);
                 ConstantPatternData::Null
             }
-            K::DoubleQuote => {
+            T!['"'] => {
                 let s = self.standard_static_string()?;
                 ConstantPatternData::String(self.alloc.alloc_str(&s))
             }
@@ -345,13 +344,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `{ <field pattern>, ..., [.. [<ident>]] }`.
     fn record_pattern(&mut self) -> PResult<RecordPattern<'ast>> {
         let start = self.start();
-        self.expect(K::LBrace)?;
-        self.open(K::RBrace);
+        self.expect(T!['{'])?;
+        self.open(T!['}']);
 
         let mut patterns = Vec::new();
         let mut tail = TailPattern::Empty;
 
-        while !self.at(K::RBrace) {
+        while !self.at(T!['}']) {
             if let Some(ellipsis) = self.ellipsis()? {
                 tail = ellipsis;
                 break;
@@ -359,12 +358,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
             patterns.push(self.field_pattern()?);
 
-            if !self.eat(K::Comma) {
+            if !self.eat(T![,]) {
                 break;
             }
         }
 
-        self.close(K::RBrace);
+        self.close(T!['}']);
 
         let pattern = RecordPattern {
             patterns: self.alloc.alloc_many(patterns),
@@ -380,7 +379,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     /// `.. [<ident>]`, if present.
     fn ellipsis(&mut self) -> PResult<Option<TailPattern>> {
-        if !self.eat(K::Ellipsis) {
+        if !self.eat(T![..]) {
             return Ok(None);
         }
 
@@ -396,13 +395,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         let start = self.start();
         let matched_id = self.ident()?;
         let annotation = self.annot()?.unwrap_or_default();
-        let default: Option<Ast<'ast>> = if self.eat(K::QuestionMark) {
-            Some(self.term())
-        } else {
-            None
-        };
+        let default = self.after(T![?], |p| Ok(p.term()))?;
 
-        let pattern = if self.eat(K::Equals) {
+        let pattern = if self.eat(T![=]) {
             self.pattern()?
         } else {
             Pattern {
@@ -424,13 +419,13 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `[ <pattern>, ..., [.. [<ident>]] ]`.
     fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
         let start = self.start();
-        self.expect(K::LBracket)?;
-        self.open(K::RBracket);
+        self.expect(T!['['])?;
+        self.open(T![']']);
 
         let mut patterns = Vec::new();
         let mut tail = TailPattern::Empty;
 
-        while !self.at(K::RBracket) {
+        while !self.at(T![']']) {
             if let Some(ellipsis) = self.ellipsis()? {
                 tail = ellipsis;
                 break;
@@ -438,12 +433,12 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
             patterns.push(self.pattern()?);
 
-            if !self.eat(K::Comma) {
+            if !self.eat(T![,]) {
                 break;
             }
         }
 
-        self.close(K::RBracket);
+        self.close(T![']']);
 
         Ok(ArrayPattern {
             patterns: self.alloc.alloc_many(patterns),

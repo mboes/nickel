@@ -3,21 +3,20 @@
 use std::collections::HashSet;
 
 use super::{
-    PResult, Parser,
+    PResult, Parser, Progress,
     expr::{EXTENDED_IDENT, STRING_START},
-    tokens::{TokenKind as K, TokenSet},
+    tokens::{T, TokenKind as K},
 };
 
 use crate::{
     ast::{
         Annotation, Ast, LetMetadata, MergePriority, Node, Number,
         record::{FieldDef, FieldMetadata, FieldPathElem, Include},
-        typ::{RecordRows, Type},
+        typ::RecordRows,
     },
     combine::CombineAlloc,
     error::ParseError,
     identifier::LocIdent,
-    lexer::{NormalToken, Token},
     position::TermPos,
     typ::RecordRowsF,
     uniterm::UniRecord,
@@ -27,16 +26,16 @@ use crate::{
 impl<'input, 'ast> Parser<'input, 'ast, '_> {
     /// `{ <field decl>, ..., [..] [; <tail>] }`: a record literal or a record type.
     pub(super) fn uni_record(&mut self) -> PResult<UniRecord<'ast>> {
-        self.expect(K::LBrace)?;
-        self.open(K::RBrace);
+        self.expect(T!['{'])?;
+        self.open(T!['}']);
 
         let mut decls = Vec::new();
         let mut pos_ellipsis = TermPos::None;
 
-        while !self.at(K::RBrace) && !self.at(K::Semicolon) {
-            if self.at(K::Ellipsis) {
+        while !self.at(T!['}']) && !self.at(T![;]) {
+            if self.at(T![..]) {
                 let start = self.start();
-                self.bump();
+                self.bump(T![..]);
                 pos_ellipsis = self.pos_from(start);
                 break;
             }
@@ -52,14 +51,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
             // A field is a recovery point: a broken field is replaced by a field whose path is an
             // error node.
-            let start = self.start();
-            let depth = self.delims.len();
-
-            match self.field_decl() {
+            match self.recovering(Self::field_decl) {
                 Ok(decl) => decls.push(decl),
                 Err(error) => {
-                    let error = self.recover(error, start, depth);
-
                     decls.push(FieldDecl::Def(FieldDef {
                         pos: error.pos,
                         path: self.alloc.alloc_singleton(FieldPathElem::Expr(error)),
@@ -71,27 +65,18 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
                 }
             }
 
-            if !self.list_separator(K::Comma, TokenSet::new(&[K::RBrace, K::Semicolon])) {
+            if !self.list_separator(T![,], [T!['}'], T![;]].into()) {
                 break;
             }
         }
 
-        let tail = if self.at(K::Semicolon) {
-            let start = self.start();
-            self.bump();
-
-            let rows = if self.eat(K::Dyn) {
-                RecordRows(RecordRowsF::TailDyn)
-            } else {
-                RecordRows(RecordRowsF::TailVar(self.ident()?))
-            };
-
-            Some((rows, self.pos_from(start)))
+        let tail = if self.at(T![;]) {
+            Some(self.spanned(Self::record_tail)?)
         } else {
             None
         };
 
-        self.close(K::RBrace);
+        self.close(T!['}']);
 
         // We expect `includes` to be much less common than field definitions, and `includes` to
         // be at most a few fields.
@@ -159,6 +144,17 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         })
     }
 
+    /// `; <ident>` or `; Dyn`, the tail of a record type.
+    fn record_tail(&mut self) -> PResult<RecordRows<'ast>> {
+        self.bump(T![;]);
+
+        if self.eat(T![Dyn]) {
+            Ok(RecordRows(RecordRowsF::TailDyn))
+        } else {
+            Ok(RecordRows(RecordRowsF::TailVar(self.ident()?)))
+        }
+    }
+
     /// A field definition or an `include` declaration.
     fn field_decl(&mut self) -> PResult<FieldDecl<'ast>> {
         // test_err recover_incomplete_dict_type
@@ -166,37 +162,37 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
         // `{ _ : <type> }` and `{ _ | <type> }` are dictionary types (see `Parser::type_atom`). A
         // record starting with `_` is an incomplete dictionary type.
-        if self.peek() == K::Underscore {
-            self.bump();
-            self.expecting(TokenSet::new(&[K::Colon, K::Pipe]));
+        if self.peek() == T![_] {
+            self.bump(T![_]);
+            self.expecting([T![:], T![|]].into());
             return Err(self.unexpected());
         }
 
-        if self.at(K::Include) {
+        if self.at(T![include]) {
             match self.nth(1) {
-                K::LBracket => {
-                    self.bump();
-                    self.bump();
-                    self.open(K::RBracket);
+                T!['['] => {
+                    self.bump(T![include]);
+                    self.bump(T!['[']);
+                    self.open(T![']']);
                     let mut list = Vec::new();
 
-                    while !self.at(K::RBracket) {
+                    while !self.at(T![']']) {
                         let ident = self.extended_ident()?;
                         list.push(Include {
                             ident,
                             metadata: FieldMetadata::default(),
                         });
 
-                        if !self.eat(K::Comma) {
+                        if !self.eat(T![,]) {
                             break;
                         }
                     }
 
-                    self.close(K::RBracket);
+                    self.close(T![']']);
                     return Ok(FieldDecl::IncludeList(list));
                 }
                 next if EXTENDED_IDENT.contains(next) => {
-                    self.bump();
+                    self.bump(T![include]);
                     let ident = self.extended_ident()?;
                     // We use a fixed type here: a record literal with an include expression will
                     // never be interpreted as a record type, so we can fix its annotation right
@@ -214,11 +210,7 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         // This is the only place where we don't fix the type variables of an annotation right
         // away: the record might be a record type.
         let metadata = self.field_annot(false)?.unwrap_or_default();
-        let value = if self.eat(K::Equals) {
-            Some(self.term())
-        } else {
-            None
-        };
+        let value = self.after(T![=], |p| Ok(p.term()))?;
 
         Ok(FieldDecl::Def(FieldDef {
             path: self.alloc.alloc_many(path),
@@ -236,9 +228,9 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     fn field_path(&mut self) -> PResult<Vec<FieldPathElem<'ast>>> {
         let mut path = vec![self.field_path_elem()?];
 
-        while self.at(K::Dot) {
+        while self.at(T![.]) {
             let dot_start = self.start();
-            self.bump();
+            self.bump(T![.]);
 
             if self.at_any(STRING_START) || self.at_any(EXTENDED_IDENT) {
                 path.push(self.field_path_elem()?);
@@ -255,9 +247,8 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
 
     fn field_path_elem(&mut self) -> PResult<FieldPathElem<'ast>> {
         if self.at_any(STRING_START) {
-            let start = self.start();
-            let node = self.string_chunks()?;
-            Ok(FieldPathElem::expr(node.spanned(self.pos_from(start))))
+            let (node, pos) = self.spanned(Self::string_chunks)?;
+            Ok(FieldPathElem::expr(node.spanned(pos)))
         } else {
             Ok(FieldPathElem::Ident(self.extended_ident()?))
         }
@@ -290,16 +281,94 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
     // Annotations
     // ---------------------------------------------------------------------------------------
 
-    /// If the next token is `|` or `:` followed by a type, a type or contract annotation.
+    /// A series of type and contract annotations, as in `x : Number | Foo`.
+    pub(super) fn annot(&mut self) -> PResult<Option<Annotation<'ast>>> {
+        self.combined(|p| p.type_annot_atom(true))
+    }
+
+    /// A series of let-binding annotations: types, contracts and documentation.
+    pub(super) fn let_annot(&mut self) -> PResult<Option<LetMetadata<'ast>>> {
+        self.combined(|p| {
+            if p.eat_pair(T![|], T![doc]) {
+                let doc = p.static_string()?;
+                Ok(Some(LetMetadata {
+                    doc: Some(p.alloc.alloc_str(&doc)),
+                    ..Default::default()
+                }))
+            } else {
+                Ok(p.type_annot_atom(true)?.map(|annotation| LetMetadata {
+                    annotation,
+                    ..Default::default()
+                }))
+            }
+        })
+    }
+
+    /// A series of field annotations: types, contracts, documentation, priorities, etc. If
+    /// `fixed` is set, the type variables of the types and contracts are fixed right away.
+    pub(super) fn field_annot(&mut self, fixed: bool) -> PResult<Option<FieldMetadata<'ast>>> {
+        self.combined(|p| p.field_annot_atom(fixed))
+    }
+
+    /// A single field annotation, if present.
+    fn field_annot_atom(&mut self, fixed: bool) -> PResult<Option<FieldMetadata<'ast>>> {
+        let metadata = if self.eat_pair(T![|], T![doc]) {
+            let doc = self.static_string()?;
+
+            FieldMetadata::from(LetMetadata {
+                doc: Some(self.alloc.alloc_str(&doc)),
+                ..Default::default()
+            })
+        } else if self.eat_pair(T![|], T![default]) {
+            FieldMetadata {
+                priority: MergePriority::Bottom,
+                ..Default::default()
+            }
+        } else if self.eat_pair(T![|], T![force]) {
+            FieldMetadata {
+                priority: MergePriority::Top,
+                ..Default::default()
+            }
+        } else if self.eat_pair(T![|], T![priority]) {
+            FieldMetadata {
+                priority: MergePriority::Numeral(self.signed_number()?),
+                ..Default::default()
+            }
+        } else if self.eat_pair(T![|], T![optional]) {
+            FieldMetadata {
+                opt: true,
+                ..Default::default()
+            }
+        } else if self.eat_pair(T![|], T![not_exported]) {
+            FieldMetadata {
+                not_exported: true,
+                ..Default::default()
+            }
+        } else if self.at(T![|]) || self.at(T![:]) {
+            // unwrap(): we've just checked that the current token is `|` or `:`.
+            let annotation = self.type_annot_atom(fixed)?.unwrap();
+
+            FieldMetadata::from(LetMetadata {
+                annotation,
+                ..Default::default()
+            })
+        } else {
+            return Ok(None);
+        };
+
+        Ok(Some(metadata))
+    }
+
+    /// `| <type>` or `: <type>`, a contract or type annotation, if present.
     fn type_annot_atom(&mut self, fixed: bool) -> PResult<Option<Annotation<'ast>>> {
         let is_contract = match self.peek() {
-            K::Pipe => true,
-            K::Colon => false,
+            T![|] => true,
+            T![:] => false,
             _ => return Ok(None),
         };
 
-        self.bump();
-        let typ: Type<'ast> = if fixed {
+        self.bump_any();
+        let typ = if fixed {
             self.fixed_type()?
         } else {
             self.typ()?
@@ -318,154 +387,34 @@ impl<'input, 'ast> Parser<'input, 'ast, '_> {
         }))
     }
 
-    /// A series of type and contract annotations, as in `x : Number | Foo`.
-    pub(super) fn annot(&mut self) -> PResult<Option<Annotation<'ast>>> {
-        let mut result: Option<Annotation<'ast>> = None;
-
-        while let Some(annot) = self.type_annot_atom(true)? {
-            result = Some(CombineAlloc::combine(
-                self.alloc,
-                result.unwrap_or_default(),
-                annot,
-            ));
-        }
-
-        Ok(result)
-    }
-
-    /// A series of let-binding annotations: types, contracts and documentation.
-    pub(super) fn let_annot(&mut self) -> PResult<Option<LetMetadata<'ast>>> {
-        let mut result: Option<LetMetadata<'ast>> = None;
+    /// Parse annotations with `atom` until it returns `None`, and combine them.
+    fn combined<M: CombineAlloc<'ast> + Default>(
+        &mut self,
+        mut atom: impl FnMut(&mut Self) -> PResult<Option<M>>,
+    ) -> PResult<Option<M>> {
+        let mut result: Option<M> = None;
+        let mut progress = Progress::default();
 
         loop {
-            let atom = if self.at(K::Pipe) && self.nth(1) == K::Doc {
-                self.bump();
-                self.bump();
-                let doc = self.static_string()?;
+            progress.check(self);
 
-                LetMetadata {
-                    doc: Some(self.alloc.alloc_str(&doc)),
-                    ..Default::default()
-                }
-            } else if let Some(annotation) = self.type_annot_atom(true)? {
-                LetMetadata {
-                    annotation,
-                    ..Default::default()
-                }
-            } else {
+            let Some(next) = atom(self)? else {
                 return Ok(result);
             };
 
-            result = Some(CombineAlloc::combine(
-                self.alloc,
-                result.unwrap_or_default(),
-                atom,
-            ));
+            result = Some(M::combine(self.alloc, result.unwrap_or_default(), next));
         }
-    }
-
-    /// A series of field annotations: types, contracts, documentation, priorities, etc. If
-    /// `fixed` is set, the type variables of the types and contracts are fixed right away.
-    pub(super) fn field_annot(&mut self, fixed: bool) -> PResult<Option<FieldMetadata<'ast>>> {
-        let mut result: Option<FieldMetadata<'ast>> = None;
-
-        loop {
-            let atom = if self.at(K::Pipe) {
-                match self.nth(1) {
-                    K::Doc => {
-                        self.bump();
-                        self.bump();
-                        let doc = self.static_string()?;
-
-                        FieldMetadata::from(LetMetadata {
-                            doc: Some(self.alloc.alloc_str(&doc)),
-                            ..Default::default()
-                        })
-                    }
-                    K::Default => {
-                        self.bump();
-                        self.bump();
-                        FieldMetadata {
-                            priority: MergePriority::Bottom,
-                            ..Default::default()
-                        }
-                    }
-                    K::Force => {
-                        self.bump();
-                        self.bump();
-                        FieldMetadata {
-                            priority: MergePriority::Top,
-                            ..Default::default()
-                        }
-                    }
-                    K::Priority => {
-                        self.bump();
-                        self.bump();
-                        FieldMetadata {
-                            priority: MergePriority::Numeral(self.signed_number()?),
-                            ..Default::default()
-                        }
-                    }
-                    K::Optional => {
-                        self.bump();
-                        self.bump();
-                        FieldMetadata {
-                            opt: true,
-                            ..Default::default()
-                        }
-                    }
-                    K::NotExported => {
-                        self.bump();
-                        self.bump();
-                        FieldMetadata {
-                            not_exported: true,
-                            ..Default::default()
-                        }
-                    }
-                    _ => self.type_field_annot_atom(fixed)?,
-                }
-            } else if self.at(K::Colon) {
-                self.type_field_annot_atom(fixed)?
-            } else {
-                return Ok(result);
-            };
-
-            result = Some(CombineAlloc::combine(
-                self.alloc,
-                result.unwrap_or_default(),
-                atom,
-            ));
-        }
-    }
-
-    fn type_field_annot_atom(&mut self, fixed: bool) -> PResult<FieldMetadata<'ast>> {
-        // unwrap(): the caller checked that the current token is `|` or `:`.
-        let annotation = self.type_annot_atom(fixed)?.unwrap();
-
-        Ok(FieldMetadata::from(LetMetadata {
-            annotation,
-            ..Default::default()
-        }))
     }
 
     /// A number literal, possibly preceded by `-`.
     pub(super) fn signed_number(&mut self) -> PResult<Number> {
-        let negative = self.eat(K::Minus);
+        let negative = self.eat(T![-]);
 
         if !self.at(K::NumLiteral) {
             return Err(self.unexpected());
         }
 
-        let value = match self.bump() {
-            Token::Normal(
-                NormalToken::DecNumLiteral(n)
-                | NormalToken::HexNumLiteral(n)
-                | NormalToken::OctNumLiteral(n)
-                | NormalToken::BinNumLiteral(n),
-            ) => n,
-            _ => unreachable!(),
-        };
-
+        let value = self.number_literal();
         Ok(if negative { -value } else { value })
     }
 }

@@ -27,6 +27,10 @@
 //! Set `NICKEL_CORPUS_FILTER=<substring>` to only run the cases whose name contains the given
 //! substring. Set `NICKEL_CORPUS_MUTANTS=<count>` and `NICKEL_CORPUS_SEED=<seed>` to fuzz more (or
 //! differently) than the default.
+//!
+//! Set `NICKEL_CORPUS_DUMP=<file>` to write a digest of the outcome of each mutant (value and
+//! errors) to a file. To check that a refactoring doesn't change the behavior of the parser on
+//! invalid inputs, compare the dumps before and after.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -326,12 +330,21 @@ fn mutations() {
     }
 
     let mut failures = Vec::new();
+    let mut dump = std::env::var("NICKEL_CORPUS_DUMP")
+        .ok()
+        .map(|_| String::new());
 
     for case in &mutants {
         let file_id = Files::empty().add(case.name.as_str(), case.source.clone());
         let alloc = AstAlloc::new();
+        let outcome = parse_catching(&alloc, file_id, case);
 
-        let failure = match parse_catching(&alloc, file_id, case) {
+        if let (Some(dump), Ok(outcome)) = (&mut dump, &outcome) {
+            let digest = fnv1a(format!("{:?}\0{:?}", outcome.value, outcome.errors).as_bytes());
+            dump.push_str(&format!("{} {digest:016x}\n", golden_key(case)));
+        }
+
+        let failure = match outcome {
             Err(message) => Some(format!("the parser panicked: {message}")),
             Ok(_) if case.entry != Entry::Term => None,
             Ok(_) => catch_panic(|| check_term(file_id, &case.source))
@@ -339,6 +352,10 @@ fn mutations() {
         };
 
         failures.extend(failure.map(|failure| (case, failure)));
+    }
+
+    if let (Some(dump), Ok(path)) = (dump, std::env::var("NICKEL_CORPUS_DUMP")) {
+        fs::write(path, dump).expect("couldn't write the dump");
     }
 
     println!("{} mutants", mutants.len());
