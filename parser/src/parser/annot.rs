@@ -44,10 +44,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 self.bump(T![:]);
                 annotation.typ = Some(typ(self)?);
             }
-            _ => {
+            T![|] => {
                 self.bump(T![|]);
                 annotation.contracts = self.alloc.alloc_singleton(typ(self)?);
             }
+            _ => unreachable!("not an annotation"),
         }
 
         Ok(annotation)

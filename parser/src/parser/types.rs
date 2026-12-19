@@ -101,10 +101,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 // syntactically. We use a fixed type, to prevent dictionary contracts from
                 // capturing type variables that could be in scope: for example, we want
                 // `forall a. {_ | a}` to fail (see https://github.com/tweag/nickel/issues/1228).
-                _ => {
+                T![|] => {
                     p.bump(T![|]);
                     (p.fixed_type()?, DictTypeFlavour::Contract)
                 }
+                _ => unreachable!("not a dictionary type"),
             };
 
             Ok(TypeF::Dict {
