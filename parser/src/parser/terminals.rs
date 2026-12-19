@@ -1,7 +1,7 @@
 //! Terminals: identifiers, numbers and booleans.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{BOOLEAN, EXTENDED_IDENT, IDENT, T, TokenKind, TokenSet},
 };
 
@@ -15,7 +15,7 @@ impl Parser<'_, '_, '_> {
     /// `ident = IDENT`
     ///
     /// An identifier, including the contextual keywords `or`, `as` and `include`.
-    pub(super) fn ident(&mut self) -> PResult<LocIdent> {
+    pub(super) fn ident(&mut self) -> ParseResult<LocIdent> {
         self.parse_ident_among(IDENT)
     }
 
@@ -23,12 +23,12 @@ impl Parser<'_, '_, '_> {
     ///
     /// An identifier, or a metadata keyword (`doc`, `default`, etc.). Metadata keywords are valid
     /// field names.
-    pub(super) fn extended_ident(&mut self) -> PResult<LocIdent> {
+    pub(super) fn extended_ident(&mut self) -> ParseResult<LocIdent> {
         self.parse_ident_among(EXTENDED_IDENT)
     }
 
     /// Parse an identifier whose token is one of `accepted`, a subset of [EXTENDED_IDENT].
-    fn parse_ident_among(&mut self, accepted: TokenSet) -> PResult<LocIdent> {
+    fn parse_ident_among(&mut self, accepted: TokenSet) -> ParseResult<LocIdent> {
         if !self.at(accepted) {
             return Err(self.unexpected());
         }
@@ -74,7 +74,7 @@ impl Parser<'_, '_, '_> {
     }
 
     /// `signed_number = "-"? number_literal`
-    pub(super) fn signed_number(&mut self) -> PResult<Number> {
+    pub(super) fn signed_number(&mut self) -> ParseResult<Number> {
         let negative = self.eat(T![-]);
 
         if !self.at(TokenKind::NumLiteral) {

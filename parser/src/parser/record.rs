@@ -1,7 +1,7 @@
 //! Record literals (which may also be record types) and field paths.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     list::List,
     tokens::{EXTENDED_IDENT, STRING_START, T},
 };
@@ -24,7 +24,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `uni_record = "{" (field_decl ",")* (field_decl | "..")? record_tail? "}"`
     ///
     /// A record literal or a record type.
-    pub(super) fn uni_record(&mut self) -> PResult<UniRecord<'ast>> {
+    pub(super) fn uni_record(&mut self) -> ParseResult<UniRecord<'ast>> {
         let start = self.start();
         let (decls, ellipsis, tail) = self.delimited(T!['{'], T!['}'], |p| {
             let (decls, ellipsis) = p.parse_list_with_tail(
@@ -57,7 +57,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `".."?`, which makes a record type open. Returns its position.
-    fn record_ellipsis(&mut self) -> PResult<Option<TermPos>> {
+    fn record_ellipsis(&mut self) -> ParseResult<Option<TermPos>> {
         let start = self.start();
         Ok(self.eat(T![..]).then(|| self.pos_from(start)))
     }
@@ -66,7 +66,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// record_tail = ";" "Dyn"
     ///             | ";" ident
     /// ```
-    fn record_tail(&mut self) -> PResult<RecordRows<'ast>> {
+    fn record_tail(&mut self) -> ParseResult<RecordRows<'ast>> {
         self.bump(T![;]);
 
         if self.eat(T![Dyn]) {
@@ -91,7 +91,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
     /// Parse a [Self::field_decl] as a recovery point: contrary to the items of other lists, a
     /// broken field isn't dropped, but replaced by a field whose path is an error node.
-    fn recovered_field_decl(&mut self) -> PResult<FieldDecl<'ast>> {
+    fn recovered_field_decl(&mut self) -> ParseResult<FieldDecl<'ast>> {
         Ok(self.recovering(Self::field_decl).unwrap_or_else(|error| {
             FieldDecl::Def(FieldDef {
                 pos: error.pos,
@@ -108,7 +108,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// field_decl = include_decl
     ///            | field_def
     /// ```
-    fn field_decl(&mut self) -> PResult<FieldDecl<'ast>> {
+    fn field_decl(&mut self) -> ParseResult<FieldDecl<'ast>> {
         self.reject_incomplete_dict_type()?;
 
         if self.at_include_decl() {
@@ -124,7 +124,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Fail at a `_`. As `{ _ : <type> }` and `{ _ | <type> }` are parsed by [Self::dict_type], a
     /// record starting with `_` is an incomplete dictionary type: the error is about what follows
     /// the `_`.
-    fn reject_incomplete_dict_type(&mut self) -> PResult<()> {
+    fn reject_incomplete_dict_type(&mut self) -> ParseResult<()> {
         if self.nth_at(0, T![_]) {
             self.bump(T![_]);
             self.expecting([T![:], T![|]]);
@@ -138,7 +138,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// include_decl = "include" "[" extended_ident,* "]"
     ///              | "include" extended_ident field_annot(fixed_type)
     /// ```
-    fn include_decl(&mut self) -> PResult<FieldDecl<'ast>> {
+    fn include_decl(&mut self) -> ParseResult<FieldDecl<'ast>> {
         self.bump(T![include]);
 
         if self.nth_at(0, T!['[']) {
@@ -169,7 +169,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `field_def = field_path field_annot(typ) ("=" term)?`
-    fn field_def(&mut self) -> PResult<FieldDef<'ast>> {
+    fn field_def(&mut self) -> ParseResult<FieldDef<'ast>> {
         let start = self.start();
         let path = self.field_path()?;
         // This is the only place where we don't fix the type variables of an annotation right
@@ -194,7 +194,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `field_path = field_path_elem ("." field_path_elem)*`
     ///
     /// A missing element after a `.` is reported, and becomes an error node.
-    fn field_path(&mut self) -> PResult<Vec<FieldPathElem<'ast>>> {
+    fn field_path(&mut self) -> ParseResult<Vec<FieldPathElem<'ast>>> {
         let mut path = vec![self.field_path_elem()?];
 
         while self.at(T![.]) {
@@ -218,7 +218,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// field_path_elem = string
     ///                 | extended_ident
     /// ```
-    fn field_path_elem(&mut self) -> PResult<FieldPathElem<'ast>> {
+    fn field_path_elem(&mut self) -> ParseResult<FieldPathElem<'ast>> {
         if self.at(STRING_START) {
             Ok(FieldPathElem::expr(self.string()?))
         } else {
@@ -227,7 +227,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `static_field_path = field_path`, without interpolation.
-    pub(super) fn static_field_path(&mut self) -> PResult<Vec<LocIdent>> {
+    pub(super) fn static_field_path(&mut self) -> ParseResult<Vec<LocIdent>> {
         let start = self.start();
         let path = self.field_path()?;
 

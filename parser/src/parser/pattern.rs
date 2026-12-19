@@ -54,7 +54,7 @@
 //! or-pattern can have its own alias, as in `'Foo or x @ 'Bar`.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     list::List,
     tokens::{
         BOOLEAN, CONSTANT_PATTERN_START, ENUM_ARG_START, ENUM_TAG_START, IDENT, PATTERN_START, T,
@@ -73,22 +73,22 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `pattern = alias? or_pattern`
     ///
     /// A pattern in a let-binding, a match branch, or inside another pattern.
-    pub(super) fn pattern(&mut self) -> PResult<Pattern<'ast>> {
+    pub(super) fn pattern(&mut self) -> ParseResult<Pattern<'ast>> {
         self.aliased(Self::or_pattern)
     }
 
     /// `pattern_fun = alias? atomic_pattern`
     ///
     /// A function argument.
-    pub(super) fn pattern_fun(&mut self) -> PResult<Pattern<'ast>> {
+    pub(super) fn pattern_fun(&mut self) -> ParseResult<Pattern<'ast>> {
         self.aliased(Self::atomic_pattern)
     }
 
     /// Parse `alias? f`. The position of the pattern includes the alias.
     fn aliased(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<PatternData<'ast>>,
-    ) -> PResult<Pattern<'ast>> {
+        f: impl FnOnce(&mut Self) -> ParseResult<PatternData<'ast>>,
+    ) -> ParseResult<Pattern<'ast>> {
         let start = self.start();
         let alias = if self.at_alias() {
             Some(self.alias()?)
@@ -105,7 +105,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `alias = ident "@"`
-    fn alias(&mut self) -> PResult<LocIdent> {
+    fn alias(&mut self) -> ParseResult<LocIdent> {
         let alias = self.ident()?;
         self.expect(T![@])?;
         Ok(alias)
@@ -124,7 +124,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// or_pattern = or_branch
     ///            | or_branch or_branches
     /// ```
-    fn or_pattern(&mut self) -> PResult<PatternData<'ast>> {
+    fn or_pattern(&mut self) -> ParseResult<PatternData<'ast>> {
         let start = self.start();
         let first = self.or_branch()?;
 
@@ -145,7 +145,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         &mut self,
         first: PatternData<'ast>,
         start: usize,
-    ) -> PResult<PatternData<'ast>> {
+    ) -> ParseResult<PatternData<'ast>> {
         let mut patterns = vec![Pattern {
             data: first,
             alias: None,
@@ -167,7 +167,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// or_branch = enum_tag enum_arg?
     ///           | atomic_pattern
     /// ```
-    fn or_branch(&mut self) -> PResult<PatternData<'ast>> {
+    fn or_branch(&mut self) -> ParseResult<PatternData<'ast>> {
         if !self.at(ENUM_TAG_START) {
             return self.atomic_pattern();
         }
@@ -190,7 +190,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///
     /// The argument of an enum variant, if present. In the first alternative, the atomic pattern
     /// can't be `or`, `as` nor `include`.
-    fn enum_arg(&mut self) -> PResult<Option<Pattern<'ast>>> {
+    fn enum_arg(&mut self) -> ParseResult<Option<Pattern<'ast>>> {
         if self.at_or_separator() {
             Ok(None)
         } else if self.at(ENUM_ARG_START) || self.at_alias() {
@@ -230,7 +230,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// A pattern that can be used anywhere without parentheses (see the module documentation).
-    fn atomic_pattern(&mut self) -> PResult<PatternData<'ast>> {
+    fn atomic_pattern(&mut self) -> ParseResult<PatternData<'ast>> {
         Ok(match self.peek() {
             kind if IDENT.contains(kind) => PatternData::Any(self.ident()?),
             kind if ENUM_TAG_START.contains(kind) => {
@@ -263,7 +263,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///
     /// Parentheses are only allowed around patterns that need them: or-patterns with several
     /// branches, and enum variants that aren't already parenthesized.
-    fn parenthesized_pattern(&mut self) -> PResult<PatternData<'ast>> {
+    fn parenthesized_pattern(&mut self) -> ParseResult<PatternData<'ast>> {
         self.delimited(T!['('], T![')'], |p| {
             let is_parenthesized = p.nth_at(0, T!['(']);
             let start = p.start();
@@ -288,7 +288,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///                  | standard_static_string
     ///                  | signed_number
     /// ```
-    fn constant_pattern(&mut self) -> PResult<ConstantPattern<'ast>> {
+    fn constant_pattern(&mut self) -> ParseResult<ConstantPattern<'ast>> {
         let start = self.start();
 
         let data = match self.peek() {
@@ -314,7 +314,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `record_pattern = "{" (field_pattern ",")* (field_pattern | ellipsis)? "}"`
-    fn record_pattern(&mut self) -> PResult<RecordPattern<'ast>> {
+    fn record_pattern(&mut self) -> ParseResult<RecordPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['{'], T!['}'], |p| {
             p.parse_list_with_tail(
@@ -337,7 +337,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `ellipsis = ".." ident?`, if present.
-    fn ellipsis(&mut self) -> PResult<Option<TailPattern>> {
+    fn ellipsis(&mut self) -> ParseResult<Option<TailPattern>> {
         if !self.eat(T![..]) {
             return Ok(None);
         }
@@ -350,7 +350,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `field_pattern = ident annot ("?" term)? ("=" pattern)?`
-    fn field_pattern(&mut self) -> PResult<FieldPattern<'ast>> {
+    fn field_pattern(&mut self) -> ParseResult<FieldPattern<'ast>> {
         let start = self.start();
         let matched_id = self.ident()?;
         let annotation = self.annot()?;
@@ -372,7 +372,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `array_pattern = "[" (pattern ",")* (pattern | ellipsis)? "]"`
-    fn array_pattern(&mut self) -> PResult<ArrayPattern<'ast>> {
+    fn array_pattern(&mut self) -> ParseResult<ArrayPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['['], T![']'], |p| {
             p.parse_list_with_tail(List::ARRAY_PATTERN_ELEMENTS, Self::pattern, Self::ellipsis)

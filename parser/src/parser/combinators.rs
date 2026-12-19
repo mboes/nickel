@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use super::{PResult, Parser, tokens::TokenKind};
+use super::{ParseResult, Parser, tokens::TokenKind};
 
 use crate::{
     ast::{
@@ -43,8 +43,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
         &mut self,
         opening: TokenKind,
         closing: TokenKind,
-        f: impl FnOnce(&mut Self) -> PResult<T>,
-    ) -> PResult<T> {
+        f: impl FnOnce(&mut Self) -> ParseResult<T>,
+    ) -> ParseResult<T> {
         self.expect(opening)?;
         self.with_recursion(|p| p.terminated(closing, f))
     }
@@ -76,8 +76,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     pub(super) fn after<T>(
         &mut self,
         token: TokenKind,
-        f: impl FnOnce(&mut Self) -> PResult<T>,
-    ) -> PResult<Option<T>> {
+        f: impl FnOnce(&mut Self) -> ParseResult<T>,
+    ) -> ParseResult<Option<T>> {
         if self.eat(token) {
             f(self).map(Some)
         } else {
@@ -93,8 +93,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// last consumed one.
     pub(super) fn spanned<T>(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<T>,
-    ) -> PResult<(T, TermPos)> {
+        f: impl FnOnce(&mut Self) -> ParseResult<T>,
+    ) -> ParseResult<(T, TermPos)> {
         let start = self.start();
         let result = f(self)?;
         Ok((result, self.pos_from(start)))
@@ -103,8 +103,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Parse with `f`, and give the result its position (see [Self::spanned]).
     pub(super) fn spanned_type(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<TypeUnr<'ast>>,
-    ) -> PResult<Type<'ast>> {
+        f: impl FnOnce(&mut Self) -> ParseResult<TypeUnr<'ast>>,
+    ) -> ParseResult<Type<'ast>> {
         let (typ, pos) = self.spanned(f)?;
         Ok(Type { typ, pos })
     }
@@ -131,8 +131,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Parse a uniterm with `f`, and convert it to a term (see [Self::convert_to_term]).
     pub(super) fn as_term(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<UniTerm<'ast>>,
-    ) -> PResult<Ast<'ast>> {
+        f: impl FnOnce(&mut Self) -> ParseResult<UniTerm<'ast>>,
+    ) -> ParseResult<Ast<'ast>> {
         let start = self.start();
         let ut = f(self)?;
         Ok(self.convert_to_term(ut, start))
@@ -141,8 +141,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Parse a uniterm with `f`, and convert it to a type (see [Self::convert_to_type]).
     pub(super) fn as_type(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<UniTerm<'ast>>,
-    ) -> PResult<Type<'ast>> {
+        f: impl FnOnce(&mut Self) -> ParseResult<UniTerm<'ast>>,
+    ) -> ParseResult<Type<'ast>> {
         let start = self.start();
         let ut = f(self)?;
         Ok(self.convert_to_type(ut, start))

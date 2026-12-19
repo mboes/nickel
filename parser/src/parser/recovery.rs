@@ -2,7 +2,7 @@
 //! documentation of the parent module for an overview.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{T, TokenKind},
 };
 
@@ -74,7 +74,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
     /// Unwrap the result of building a node. If it failed, report the error, and return an error
     /// node.
-    pub(super) fn node_or_error(&mut self, node: PResult<Node<'ast>>) -> Node<'ast> {
+    pub(super) fn node_or_error(&mut self, node: ParseResult<Node<'ast>>) -> Node<'ast> {
         node.unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node)
     }
 
@@ -163,7 +163,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// construct, and return an error node in place of the construct (see [Self::recover]).
     pub(super) fn recovering<T>(
         &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<T>,
+        f: impl FnOnce(&mut Self) -> ParseResult<T>,
     ) -> Result<T, Ast<'ast>> {
         let start = self.start();
         let depth = self.delims.len();

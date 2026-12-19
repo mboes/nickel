@@ -1,7 +1,7 @@
 //! Annotations: types, contracts and metadata.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{ANNOT_START, T},
 };
 
@@ -11,16 +11,16 @@ use crate::{
 };
 
 /// The rule for the types of an annotation: [Parser::typ] or [Parser::fixed_type].
-type TypeRule<'ast, P> = fn(&mut P) -> PResult<Type<'ast>>;
+type TypeRule<'ast, P> = fn(&mut P) -> ParseResult<Type<'ast>>;
 
 impl<'ast> Parser<'_, 'ast, '_> {
     /// `annot = annot_atom(fixed_type)*`
-    pub(super) fn annot(&mut self) -> PResult<Annotation<'ast>> {
+    pub(super) fn annot(&mut self) -> ParseResult<Annotation<'ast>> {
         self.parse_annots(|p| p.annot_atom(Self::fixed_type))
     }
 
     /// `let_annot = let_annot_atom(fixed_type)*`
-    pub(super) fn let_annot(&mut self) -> PResult<LetMetadata<'ast>> {
+    pub(super) fn let_annot(&mut self) -> ParseResult<LetMetadata<'ast>> {
         self.parse_annots(|p| p.let_annot_atom(Self::fixed_type))
     }
 
@@ -28,7 +28,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     pub(super) fn field_annot(
         &mut self,
         typ: TypeRule<'ast, Self>,
-    ) -> PResult<FieldMetadata<'ast>> {
+    ) -> ParseResult<FieldMetadata<'ast>> {
         self.parse_annots(|p| p.field_annot_atom(typ))
     }
 
@@ -36,7 +36,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// annot_atom(typ) = ":" typ
     ///                 | "|" typ
     /// ```
-    fn annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<Annotation<'ast>> {
+    fn annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<Annotation<'ast>> {
         let mut annotation = Annotation::default();
 
         if self.eat(T![:]) {
@@ -53,7 +53,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// let_annot_atom(typ) = "|" "doc" static_string
     ///                     | annot_atom(typ)
     /// ```
-    fn let_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<LetMetadata<'ast>> {
+    fn let_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<LetMetadata<'ast>> {
         let mut metadata = LetMetadata::default();
 
         if self.eat_pair(T![|], T![doc]) {
@@ -74,7 +74,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///                       | "|" "not_exported"
     ///                       | let_annot_atom(typ)
     /// ```
-    fn field_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> PResult<FieldMetadata<'ast>> {
+    fn field_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<FieldMetadata<'ast>> {
         let mut metadata = FieldMetadata::default();
 
         if self.eat_pair(T![|], T![default]) {
@@ -97,8 +97,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Parse any number of annotations with `atom`, and combine them.
     fn parse_annots<M: CombineAlloc<'ast> + Default>(
         &mut self,
-        mut atom: impl FnMut(&mut Self) -> PResult<M>,
-    ) -> PResult<M> {
+        mut atom: impl FnMut(&mut Self) -> ParseResult<M>,
+    ) -> ParseResult<M> {
         let mut result = M::default();
 
         while self.at(ANNOT_START) {

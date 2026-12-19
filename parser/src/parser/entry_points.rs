@@ -2,7 +2,7 @@
 //! to use them.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{T, TokenKind},
 };
 
@@ -132,7 +132,7 @@ pub struct CliFieldAssignmentParser;
 /// implementation of [ErrorTolerantParser].
 trait EntryPoint<'ast, T> {
     /// Parse the whole input. Errors that were recovered from are left in `p`.
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<T>;
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<T>;
 }
 
 impl<'ast, T, P: EntryPoint<'ast, T>> ErrorTolerantParser<'ast, T> for P {
@@ -157,7 +157,7 @@ impl TermParser {
 impl<'ast> EntryPoint<'ast, Ast<'ast>> for TermParser {
     /// This never fails: the remaining input after the term (if any) is reported as an error and
     /// ignored.
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<Ast<'ast>> {
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<Ast<'ast>> {
         let term = p.term();
 
         if !p.at(TokenKind::Eof) {
@@ -175,7 +175,7 @@ impl ExtendedTermParser {
 }
 
 impl<'ast> EntryPoint<'ast, ExtendedTerm<Ast<'ast>>> for ExtendedTermParser {
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<ExtendedTerm<Ast<'ast>>> {
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<ExtendedTerm<Ast<'ast>>> {
         let term = p.extended_term();
         p.expect_eof()?;
         Ok(term)
@@ -189,7 +189,7 @@ impl FixedTypeParser {
 }
 
 impl<'ast> EntryPoint<'ast, Type<'ast>> for FixedTypeParser {
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<Type<'ast>> {
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<Type<'ast>> {
         let typ = p.fixed_type()?;
         p.expect_eof()?;
         Ok(typ)
@@ -203,7 +203,7 @@ impl StaticFieldPathParser {
 }
 
 impl<'ast> EntryPoint<'ast, Vec<LocIdent>> for StaticFieldPathParser {
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<Vec<LocIdent>> {
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<Vec<LocIdent>> {
         let path = p.static_field_path()?;
         p.expect_eof()?;
         Ok(path)
@@ -218,7 +218,7 @@ impl CliFieldAssignmentParser {
 
 impl<'ast> EntryPoint<'ast, (Vec<LocIdent>, Ast<'ast>, RawSpan)> for CliFieldAssignmentParser {
     /// `static_field_path "=" term`
-    fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<(Vec<LocIdent>, Ast<'ast>, RawSpan)> {
+    fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<(Vec<LocIdent>, Ast<'ast>, RawSpan)> {
         let path = p.static_field_path()?;
         p.expect(T![=])?;
         let start = p.start();
@@ -230,7 +230,7 @@ impl<'ast> EntryPoint<'ast, (Vec<LocIdent>, Ast<'ast>, RawSpan)> for CliFieldAss
 
 impl Parser<'_, '_, '_> {
     /// Check that the whole input was parsed.
-    fn expect_eof(&mut self) -> PResult<()> {
+    fn expect_eof(&mut self) -> ParseResult<()> {
         if self.at(TokenKind::Eof) {
             Ok(())
         } else {

@@ -1,7 +1,7 @@
 //! Types: `forall`, builtin types, enum types, dictionary types and wildcards.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     list::List,
     tokens::{ATOM_START, BUILTIN_TYPE, T},
 };
@@ -22,7 +22,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///
     /// A type can't have annotations at the top-level (otherwise `x | a | b` would be ambiguous),
     /// nor be a let-binding, a function, etc.
-    pub(super) fn typ(&mut self) -> PResult<Type<'ast>> {
+    pub(super) fn typ(&mut self) -> ParseResult<Type<'ast>> {
         if self.at(T![forall]) {
             self.spanned_type(Self::forall)
         } else {
@@ -33,7 +33,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `fixed_type = typ`
     ///
     /// The type variables of the type are fixed (see [FixTypeVars::fix_type_vars]).
-    pub(super) fn fixed_type(&mut self) -> PResult<Type<'ast>> {
+    pub(super) fn fixed_type(&mut self) -> ParseResult<Type<'ast>> {
         let start = self.start();
         let typ = self.typ()?;
 
@@ -48,7 +48,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `forall = "forall" ident+ "." typ`
-    pub(super) fn forall(&mut self) -> PResult<TypeUnr<'ast>> {
+    pub(super) fn forall(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.bump(T![forall]);
         let mut vars = vec![self.ident()?];
 
@@ -80,7 +80,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `array_type = "Array" atom`
-    pub(super) fn array_type(&mut self) -> PResult<TypeUnr<'ast>> {
+    pub(super) fn array_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.bump(T![Array]);
         let elt = self.as_type(Self::atom)?;
         Ok(TypeF::Array(self.alloc.alloc(elt)))
@@ -90,7 +90,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// dict_type = "{" "_" ":" typ "}"
     ///           | "{" "_" "|" fixed_type "}"
     /// ```
-    pub(super) fn dict_type(&mut self) -> PResult<TypeUnr<'ast>> {
+    pub(super) fn dict_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.delimited(T!['{'], T!['}'], |p| {
             p.expect(T![_])?;
 
@@ -122,7 +122,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // x : [| 'a, 1, 'b |]
 
     /// `enum_type = "[|" enum_row,* (";" ident)? "|]"`
-    pub(super) fn enum_type(&mut self) -> PResult<TypeUnr<'ast>> {
+    pub(super) fn enum_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.delimited(T!["[|"], T!["|]"], |p| {
             let rows = p.parse_list(List::ENUM_ROWS, Self::enum_row)?;
             let tail = p.after(T![;], Self::ident)?;
@@ -131,7 +131,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `enum_row = enum_tag atom?`
-    fn enum_row(&mut self) -> PResult<EnumRow<'ast>> {
+    fn enum_row(&mut self) -> ParseResult<EnumRow<'ast>> {
         let id = self.enum_tag()?;
         let typ = if self.at(ATOM_START) {
             let typ: &Type = self.alloc.alloc(self.as_type(Self::atom)?);

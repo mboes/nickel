@@ -1,7 +1,7 @@
 //! Strings, static strings and enum tags.
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{ENUM_TAG_START, STRING_START, T, TokenKind},
 };
 
@@ -14,7 +14,7 @@ use crate::{
 
 impl<'ast> Parser<'_, 'ast, '_> {
     /// `string = string_chunks`, with its position.
-    pub(super) fn string(&mut self) -> PResult<Ast<'ast>> {
+    pub(super) fn string(&mut self) -> ParseResult<Ast<'ast>> {
         let (node, pos) = self.spanned(Self::string_chunks)?;
         Ok(node.spanned(pos))
     }
@@ -28,7 +28,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// Symbolic strings (`<prefix>-s%"..."%`) are desugared to a record.
-    fn string_chunks(&mut self) -> PResult<Node<'ast>> {
+    fn string_chunks(&mut self) -> ParseResult<Node<'ast>> {
         let (end, symbolic_prefix) = match self.bump(STRING_START) {
             Token::Normal(NormalToken::DoubleQuote) => (T!['"'], None),
             Token::Normal(NormalToken::MultiStringStart(_)) => (TokenKind::MultiStrEnd, None),
@@ -85,7 +85,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `standard_static_string = "\"" chunk_literal "\""`
     ///
     /// A standard string without interpolation.
-    pub(super) fn standard_static_string(&mut self) -> PResult<String> {
+    pub(super) fn standard_static_string(&mut self) -> ParseResult<String> {
         self.expect(T!['"'])?;
         let literal = self.chunk_literal();
         self.expect(T!['"'])?;
@@ -98,7 +98,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// A standard or multiline string without interpolation.
-    pub(super) fn static_string(&mut self) -> PResult<String> {
+    pub(super) fn static_string(&mut self) -> ParseResult<String> {
         if self.at(T!['"']) {
             return self.standard_static_string();
         }
@@ -122,7 +122,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// Enum tags (`'foo` or `'"foo bar"`) don't have a position.
-    pub(super) fn enum_tag(&mut self) -> PResult<LocIdent> {
+    pub(super) fn enum_tag(&mut self) -> ParseResult<LocIdent> {
         if !self.at(ENUM_TAG_START) {
             return Err(self.unexpected());
         }

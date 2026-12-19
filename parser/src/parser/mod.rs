@@ -128,7 +128,7 @@ use tokens::{TokenKind, TokenSet};
 
 /// The result of a parsing function that may fail. The error hasn't been reported yet: propagate it
 /// with `?`, up to a recovery point (see [Parser::recovering]).
-type PResult<T> = Result<T, ParseError>;
+type ParseResult<T> = Result<T, ParseError>;
 
 /// The state of the parser: the remaining tokens, the errors reported so far, and what's needed to
 /// recover from errors. Rules are methods that consume the tokens of a construct, and return its
@@ -255,7 +255,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
 
     /// Consume the current token and return it if it is of the given kind. Otherwise, fail without
     /// consuming it.
-    fn expect(&mut self, kind: TokenKind) -> PResult<Token<'input>> {
+    fn expect(&mut self, kind: TokenKind) -> ParseResult<Token<'input>> {
         if self.at(kind) {
             Ok(self.bump(kind))
         } else {

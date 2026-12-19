@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     tokens::{T, TokenKind, TokenSet},
 };
 
@@ -48,8 +48,8 @@ impl Parser<'_, '_, '_> {
     pub(super) fn parse_list<T>(
         &mut self,
         list: List,
-        item: impl FnMut(&mut Self) -> PResult<T>,
-    ) -> PResult<Vec<T>> {
+        item: impl FnMut(&mut Self) -> ParseResult<T>,
+    ) -> ParseResult<Vec<T>> {
         let (items, _) = self.parse_list_with_tail(list, item, |_| Ok(None::<Infallible>))?;
         Ok(items)
     }
@@ -60,9 +60,9 @@ impl Parser<'_, '_, '_> {
     pub(super) fn parse_list_with_tail<T, U>(
         &mut self,
         list: List,
-        mut item: impl FnMut(&mut Self) -> PResult<T>,
-        mut tail: impl FnMut(&mut Self) -> PResult<Option<U>>,
-    ) -> PResult<(Vec<T>, Option<U>)> {
+        mut item: impl FnMut(&mut Self) -> ParseResult<T>,
+        mut tail: impl FnMut(&mut Self) -> ParseResult<Option<U>>,
+    ) -> ParseResult<(Vec<T>, Option<U>)> {
         let mut items = Vec::new();
 
         while !self.at(list.ends) {

@@ -4,7 +4,7 @@
 use std::iter;
 
 use super::{
-    PResult, Parser,
+    ParseResult, Parser,
     list::List,
     operators::{CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
     primops::{PrimOpSyntax, primop_syntax},
@@ -95,7 +95,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// The root of the grammar: a term that hasn't been converted to a term or a type yet.
-    pub(super) fn uniterm(&mut self) -> PResult<UniTerm<'ast>> {
+    pub(super) fn uniterm(&mut self) -> ParseResult<UniTerm<'ast>> {
         Ok(match self.peek() {
             T![let] => self.let_in()?.into(),
             T![fun] => self.fun()?.into(),
@@ -107,7 +107,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `annotated_infix_expr = infix_expr annot`
-    fn annotated_infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
+    fn annotated_infix_expr(&mut self) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
         let expr = self.infix_expr()?;
 
@@ -121,7 +121,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `let_in = "let" let_bindings "in" let_body`
-    fn let_in(&mut self) -> PResult<Node<'ast>> {
+    fn let_in(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![let]);
         let (rec, bindings) = self.terminated(T![in], Self::let_bindings)?;
         Ok(self.let_body(rec, bindings))
@@ -130,7 +130,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `let_bindings = "rec"? let_binding,+`
     ///
     /// Returns whether the bindings are recursive.
-    fn let_bindings(&mut self) -> PResult<(bool, Vec<LetBinding<'ast>>)> {
+    fn let_bindings(&mut self) -> ParseResult<(bool, Vec<LetBinding<'ast>>)> {
         let rec = self.eat(T![rec]);
         let mut bindings = vec![self.let_binding()?];
 
@@ -150,7 +150,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `let_binding = pattern let_annot "=" term`
-    fn let_binding(&mut self) -> PResult<LetBinding<'ast>> {
+    fn let_binding(&mut self) -> ParseResult<LetBinding<'ast>> {
         let pattern = self.pattern()?;
         let metadata = self.let_annot()?;
         self.expect_or_insert(T![=]);
@@ -166,7 +166,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `fun = "fun" pattern_fun+ "=>" term`
-    fn fun(&mut self) -> PResult<Node<'ast>> {
+    fn fun(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![fun]);
         let mut args = vec![self.pattern_fun()?];
 
@@ -196,7 +196,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///        | "import" standard_static_string "as" enum_tag
     ///        | "import" standard_static_string
     /// ```
-    fn import(&mut self) -> PResult<Node<'ast>> {
+    fn import(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![import]);
 
         if self.at(IDENT) {
@@ -224,7 +224,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///
     /// Anything but annotated terms, let-bindings, functions, conditionals, imports and `forall`s.
     /// This is what can appear in a type annotation.
-    pub(super) fn infix_expr(&mut self) -> PResult<UniTerm<'ast>> {
+    pub(super) fn infix_expr(&mut self) -> ParseResult<UniTerm<'ast>> {
         self.infix(Prec::Any)
     }
 
@@ -239,7 +239,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Prefix operators and right-associative operators may also bind as tight as `limit`: `- - x`
     /// and `a -> b -> c` are valid. `prec` is the precedence of the infix operator (see
     /// [super::operators]). This is Pratt parsing.
-    fn infix(&mut self, limit: Prec) -> PResult<UniTerm<'ast>> {
+    fn infix(&mut self, limit: Prec) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
 
         let mut left: UniTerm = match self.peek() {
@@ -287,7 +287,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `operand(limit) = infix(limit)`
     ///
     /// An operand that is parsed recursively.
-    fn operand(&mut self, limit: Prec) -> PResult<UniTerm<'ast>> {
+    fn operand(&mut self, limit: Prec) -> ParseResult<UniTerm<'ast>> {
         self.with_recursion(|p| p.infix(limit))
     }
 
@@ -296,7 +296,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // ---------------------------------------------------------------------------------------
 
     /// `applicative = applicative_head atom*`
-    fn applicative(&mut self) -> PResult<UniTerm<'ast>> {
+    fn applicative(&mut self) -> ParseResult<UniTerm<'ast>> {
         let (head, head_pos) = self.spanned(Self::applicative_head)?;
         let mut args = Vec::new();
 
@@ -326,7 +326,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///                  | match_expr
     ///                  | atom
     /// ```
-    fn applicative_head(&mut self) -> PResult<UniTerm<'ast>> {
+    fn applicative_head(&mut self) -> ParseResult<UniTerm<'ast>> {
         Ok(match self.peek() {
             T![Array] => self.spanned_type(Self::array_type)?.into(),
             TokenKind::PrimOp => self.primop_app()?.into(),
@@ -342,7 +342,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     ///
     /// where `n` is the arity of the operator (see [super::primops]).
-    fn primop_app(&mut self) -> PResult<Ast<'ast>> {
+    fn primop_app(&mut self) -> ParseResult<Ast<'ast>> {
         let start = self.start();
         let Token::Normal(token) = self.bump(TokenKind::PrimOp) else {
             unreachable!("not a primitive operator")
@@ -365,7 +365,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
     /// Parse the argument of `%eval_nix%`, which started at `start`, and return the application.
     #[cfg(feature = "nix-experimental")]
-    fn parse_eval_nix_arg(&mut self, _start: usize) -> PResult<Ast<'ast>> {
+    fn parse_eval_nix_arg(&mut self, _start: usize) -> ParseResult<Ast<'ast>> {
         let arg = self.as_term(Self::atom)?;
         Ok(self.alloc.prim_op(PrimOp::EvalNix, [arg]).into())
     }
@@ -373,7 +373,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// Parse the argument of `%eval_nix%`, which started at `start`, and report that the operator
     /// is disabled.
     #[cfg(not(feature = "nix-experimental"))]
-    fn parse_eval_nix_arg(&mut self, start: usize) -> PResult<Ast<'ast>> {
+    fn parse_eval_nix_arg(&mut self, start: usize) -> ParseResult<Ast<'ast>> {
         use crate::error::ParseError;
 
         let error = ParseError::DisabledFeature {
@@ -391,7 +391,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // match { 'A => 1, { => 2, 'C => 3 }
 
     /// `match_expr = "match" "{" match_branch,* "}"`
-    fn match_expr(&mut self) -> PResult<Node<'ast>> {
+    fn match_expr(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![match]);
         let branches = self.delimited(T!['{'], T!['}'], |p| {
             p.parse_list(List::MATCH_BRANCHES, Self::match_branch)
@@ -401,8 +401,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// `match_branch = pattern ("if" term)? "=>" term`
-    fn match_branch(&mut self) -> PResult<MatchBranch<'ast>> {
-        let (pattern, guard) = self.terminated(T![=>], |p| -> PResult<_> {
+    fn match_branch(&mut self) -> ParseResult<MatchBranch<'ast>> {
+        let (pattern, guard) = self.terminated(T![=>], |p| -> ParseResult<_> {
             Ok((p.pattern()?, p.after(T![if], |p| Ok(p.term()))?))
         })?;
         let body = self.term();
@@ -419,7 +419,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // ---------------------------------------------------------------------------------------
 
     /// `atom = atom_base ("." (extended_ident | string))*`
-    pub(super) fn atom(&mut self) -> PResult<UniTerm<'ast>> {
+    pub(super) fn atom(&mut self) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
         let mut atom = self.atom_base()?;
 
@@ -466,7 +466,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///           | wildcard_type
     ///           | builtin_type
     /// ```
-    fn atom_base(&mut self) -> PResult<UniTerm<'ast>> {
+    fn atom_base(&mut self) -> ParseResult<UniTerm<'ast>> {
         Ok(match self.peek() {
             kind if IDENT.contains(kind) => UniTermNode::Var(self.ident()?).into(),
             kind if STRING_START.contains(kind) => self.string()?.into(),
@@ -503,7 +503,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // [1, 2 +, 3]
 
     /// `array = "[" term,* "]"`
-    fn array(&mut self) -> PResult<Node<'ast>> {
+    fn array(&mut self) -> ParseResult<Node<'ast>> {
         let elts = self.delimited(T!['['], T![']'], |p| {
             p.parse_list(List::ARRAY_ELEMENTS, |p| Ok(p.term()))
         })?;
@@ -517,7 +517,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `parenthesized = "(" uniterm ")"`
     ///
     /// The uniterm is a recovery point.
-    fn parenthesized(&mut self) -> PResult<UniTerm<'ast>> {
+    fn parenthesized(&mut self) -> ParseResult<UniTerm<'ast>> {
         self.delimited(T!['('], T![')'], |p| {
             Ok(p.recovering(Self::uniterm).unwrap_or_else(UniTerm::from))
         })
