@@ -1,4 +1,19 @@
-//! The table of infix operators.
+//! The table of infix operators, and their precedence.
+//!
+//! Operators are parsed with *Pratt parsing*[^pratt], in the form also known as *precedence
+//! climbing*[^norvell]. `Parser::infix` takes a minimum precedence, `min_prec`. It parses a first
+//! operand, then consumes infix operators for as long as they bind tighter than `min_prec`. The
+//! right operand of each operator is parsed by a recursive call, whose `min_prec` is the precedence
+//! of the operator.
+//!
+//! In Pratt's terms, the precedence of an operator is its *left binding power*, and `min_prec` is
+//! the *right binding power* that is passed to the recursive call. Pratt makes an operator
+//! right-associative by lowering its right binding power. We have an explicit associativity
+//! instead: see [Infix::continuing].
+//!
+//! [^pratt]: Vaughan R. Pratt, *Top Down Operator Precedence*, POPL 1973.
+//!
+//! [^norvell]: Theodore S. Norvell, *Parsing Expressions by Recursive Descent*, 1999.
 
 use super::tokens::{T, TokenKind, TokenSet};
 
@@ -10,11 +25,12 @@ use crate::{
     utils::{EtaExpand, ExtendedInfixOp, InfixOp},
 };
 
-/// Precedence levels, from the tightest to the loosest. `Neg` and `Not` are the levels of the
-/// prefix operators `-` and `!`. `Any` is looser than all the operators.
+/// Precedence levels, from the loosest to the tightest: an operator with a greater precedence binds
+/// tighter. `Not` and `Neg` are the levels of the prefix operators `!` and `-`. `Any` is lower than
+/// the precedence of all the operators: as a minimum precedence, it accepts any of them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[rustfmt::skip]
-pub(super) enum Prec { Neg, Concat, Mul, Add, Not, Merge, Compare, Eq, And, Or, Arrow, Any }
+pub(super) enum Prec { Any, Arrow, Or, And, Eq, Compare, Merge, Not, Add, Mul, Concat, Neg }
 
 /// The associativity of an infix operator.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,24 +68,24 @@ use Infix::{Arrow, Term};
 /// The infix operators. Everything else about them is derived from this table.
 #[rustfmt::skip]
 const INFIX_OPERATORS: &[(TokenKind, Prec, Assoc, Infix)] = &[
-    (T![++], Prec::Concat,  Left,  Term(Strict(PrimOp::StringConcat))),
-    (T![@],  Prec::Concat,  Left,  Term(Strict(PrimOp::ArrayConcat))),
-    (T![*],  Prec::Mul,     Left,  Term(Strict(PrimOp::Mult))),
-    (T![/],  Prec::Mul,     Left,  Term(Strict(PrimOp::Div))),
-    (T![%],  Prec::Mul,     Left,  Term(Strict(PrimOp::Modulo))),
-    (T![+],  Prec::Add,     Left,  Term(Strict(PrimOp::Plus))),
-    (T![-],  Prec::Add,     Left,  Term(Strict(PrimOp::Sub))),
-    (T![&],  Prec::Merge,   Left,  Term(Strict(PrimOp::Merge(MergeKind::Standard)))),
-    (T![|>], Prec::Merge,   Left,  Term(ReverseApp)),
+    (T![->], Prec::Arrow,   Right, Arrow),
+    (T![||], Prec::Or,      Left,  Term(Lazy(PrimOp::BoolOr))),
+    (T![&&], Prec::And,     Left,  Term(Lazy(PrimOp::BoolAnd))),
+    (T![==], Prec::Eq,      Left,  Term(Strict(PrimOp::Eq))),
+    (T![!=], Prec::Eq,      Left,  Term(NotEqual)),
     (T![<],  Prec::Compare, Left,  Term(Strict(PrimOp::LessThan))),
     (T![<=], Prec::Compare, Left,  Term(Strict(PrimOp::LessOrEq))),
     (T![>],  Prec::Compare, Left,  Term(Strict(PrimOp::GreaterThan))),
     (T![>=], Prec::Compare, Left,  Term(Strict(PrimOp::GreaterOrEq))),
-    (T![==], Prec::Eq,      Left,  Term(Strict(PrimOp::Eq))),
-    (T![!=], Prec::Eq,      Left,  Term(NotEqual)),
-    (T![&&], Prec::And,     Left,  Term(Lazy(PrimOp::BoolAnd))),
-    (T![||], Prec::Or,      Left,  Term(Lazy(PrimOp::BoolOr))),
-    (T![->], Prec::Arrow,   Right, Arrow),
+    (T![&],  Prec::Merge,   Left,  Term(Strict(PrimOp::Merge(MergeKind::Standard)))),
+    (T![|>], Prec::Merge,   Left,  Term(ReverseApp)),
+    (T![+],  Prec::Add,     Left,  Term(Strict(PrimOp::Plus))),
+    (T![-],  Prec::Add,     Left,  Term(Strict(PrimOp::Sub))),
+    (T![*],  Prec::Mul,     Left,  Term(Strict(PrimOp::Mult))),
+    (T![/],  Prec::Mul,     Left,  Term(Strict(PrimOp::Div))),
+    (T![%],  Prec::Mul,     Left,  Term(Strict(PrimOp::Modulo))),
+    (T![++], Prec::Concat,  Left,  Term(Strict(PrimOp::StringConcat))),
+    (T![@],  Prec::Concat,  Left,  Term(Strict(PrimOp::ArrayConcat))),
 ];
 
 /// Tokens that are infix operators.
@@ -91,12 +107,20 @@ pub(super) const CURRIED_OPERATOR: TokenSet = INFIX_OPERATOR
     .union(TokenSet::new(&[T![!], T![.]]));
 
 impl Infix {
-    /// The operator of the given kind, with its precedence, if it can be used in the operand of an
-    /// operator of precedence `limit`: it must bind tighter, or as tight if it's
-    /// right-associative.
-    pub(super) fn within(limit: Prec, kind: TokenKind) -> Option<(Prec, Infix)> {
+    /// Decide whether an operand parsed with the minimum precedence `min_prec` continues with the
+    /// operator `kind`. If so, return the operator and its precedence. Return `None` if the operand
+    /// ends here.
+    ///
+    /// For example, the right operand of `a + b` is parsed with the minimum precedence [Prec::Add].
+    /// What follows `b` decides where it ends:
+    ///
+    /// - `*` binds tighter than `+`, so the operand continues: `a + (b * c)`.
+    /// - `==` binds looser, so the operand ends: `(a + b) == c`.
+    /// - `+` binds as tight, and is left-associative, so the operand ends: `(a + b) + c`. It would
+    ///   continue with a right-associative operator, as in `a -> (b -> c)`.
+    pub(super) fn continuing(min_prec: Prec, kind: TokenKind) -> Option<(Prec, Infix)> {
         let (prec, assoc, op) = Self::of(kind)?;
-        (prec < limit || (prec == limit && assoc == Right)).then_some((prec, op))
+        (prec > min_prec || (prec == min_prec && assoc == Right)).then_some((prec, op))
     }
 
     /// Look up an operator in [INFIX_OPERATORS]. Returns `None` if `kind` isn't an infix operator.

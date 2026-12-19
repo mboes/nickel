@@ -225,27 +225,27 @@ impl<'ast> Parser<'_, 'ast, '_> {
     }
 
     /// ```text
-    /// infix(limit) = "-" infix(Prec::Neg)
-    ///              | "!" infix(Prec::Not)
-    ///              | infix(limit) INFIX_OPERATOR infix(prec)
-    ///              | applicative
+    /// infix(min_prec) = "-" infix(Prec::Neg)
+    ///                 | "!" infix(Prec::Not)
+    ///                 | infix(min_prec) INFIX_OPERATOR infix(prec)
+    ///                 | applicative
     /// ```
     ///
-    /// The operand of an operator of precedence `limit`, whose own operators must bind tighter.
-    /// Prefix operators and right-associative operators may also bind as tight as `limit`: `- - x`
-    /// and `a -> b -> c` are valid. `prec` is the precedence of the infix operator (see
-    /// [super::operators]). This is Pratt parsing.
-    fn infix(&mut self, limit: Prec) -> ParseResult<UniTerm<'ast>> {
+    /// An expression whose operators bind tighter than `min_prec`. Prefix operators and
+    /// right-associative operators may also bind as tight: `- - x` and `a -> b -> c` are valid.
+    /// `prec` is the precedence of the infix operator. This is Pratt parsing: see
+    /// [super::operators].
+    fn infix(&mut self, min_prec: Prec) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
 
         let mut left: UniTerm = match self.peek() {
-            T![-] if Prec::Neg <= limit => {
+            T![-] if Prec::Neg >= min_prec => {
                 self.bump(T![-]);
                 let operand = self.as_term(|p| p.operand(Prec::Neg))?;
                 let zero = self.alloc.number(Number::ZERO);
                 primop_app!(self.alloc, PrimOp::Sub, zero, operand).into()
             }
-            T![!] if Prec::Not <= limit => {
+            T![!] if Prec::Not >= min_prec => {
                 self.bump(T![!]);
                 let operand = self.as_term(|p| p.operand(Prec::Not))?;
                 primop_app!(self.alloc, PrimOp::BoolNot, operand).into()
@@ -256,7 +256,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         loop {
             self.expecting(INFIX_OPERATOR);
 
-            let Some((prec, op)) = Infix::within(limit, self.peek()) else {
+            let Some((prec, op)) = Infix::continuing(min_prec, self.peek()) else {
                 return Ok(left);
             };
 
@@ -280,11 +280,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
         }
     }
 
-    /// `operand(limit) = infix(limit)`
+    /// `operand(min_prec) = infix(min_prec)`
     ///
     /// An operand that is parsed recursively.
-    fn operand(&mut self, limit: Prec) -> ParseResult<UniTerm<'ast>> {
-        self.with_recursion(|p| p.infix(limit))
+    fn operand(&mut self, min_prec: Prec) -> ParseResult<UniTerm<'ast>> {
+        self.with_recursion(|p| p.infix(min_prec))
     }
 
     // ---------------------------------------------------------------------------------------
