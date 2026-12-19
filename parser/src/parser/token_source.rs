@@ -22,6 +22,8 @@ pub(super) struct Lexeme<'input> {
 pub(super) type Lexer<'a, 'input> =
     dyn Iterator<Item = Result<SpannedToken<'input>, LexicalError>> + 'a;
 
+/// The tokens that the parser hasn't consumed yet, with unlimited lookahead. A lexical error ends
+/// the input: it's a token of kind [TokenKind::LexError], which can't be consumed.
 pub(super) struct TokenSource<'input, 'a> {
     lexer: &'a mut Lexer<'a, 'input>,
     /// Set once the lexer has returned `None` or an error: we don't pull more tokens after that.
@@ -33,6 +35,7 @@ pub(super) struct TokenSource<'input, 'a> {
 }
 
 impl<'input, 'a> TokenSource<'input, 'a> {
+    /// Create a token source at the start of the tokens of `lexer`.
     pub(super) fn new(lexer: &'a mut Lexer<'a, 'input>) -> Self {
         TokenSource {
             lexer,

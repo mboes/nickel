@@ -72,8 +72,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
         self.alloc.parse_error(error).spanned(pos)
     }
 
-    /// The result of building a node, after reporting the error if it failed. The node is then an
-    /// error node.
+    /// Unwrap the result of building a node. If it failed, report the error, and return an error
+    /// node.
     pub(super) fn node_or_error(&mut self, node: PResult<Node<'ast>>) -> Node<'ast> {
         node.unwrap_or_else(|error| self.semantic_error(error, TermPos::None).node)
     }

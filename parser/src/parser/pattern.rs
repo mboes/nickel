@@ -84,7 +84,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         self.aliased(Self::atomic_pattern)
     }
 
-    /// `alias? f`
+    /// Parse `alias? f`. The position of the pattern includes the alias.
     fn aliased(
         &mut self,
         f: impl FnOnce(&mut Self) -> PResult<PatternData<'ast>>,

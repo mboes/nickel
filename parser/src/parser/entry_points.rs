@@ -34,8 +34,9 @@ pub enum ExtendedTerm<T> {
 ///
 /// `T` is the product of the parser (a term, a type, etc.).
 pub trait ErrorTolerantParser<'ast, T> {
-    /// Parse a value from a lexer with the given `file_id` in an error-tolerant way. This methods
-    /// can still fail for non-recoverable errors.
+    /// Parse a value from a lexer with the given `file_id` in an error-tolerant way. Returns the
+    /// value with the errors that the parser recovered from, or fails with the first error that it
+    /// couldn't recover from.
     fn parse_tolerant<'input>(
         &self,
         alloc: &'ast AstAlloc,
@@ -43,8 +44,9 @@ pub trait ErrorTolerantParser<'ast, T> {
         lexer: impl Iterator<Item = Result<SpannedToken<'input>, LexicalError>>,
     ) -> Result<(T, ParseErrors), ParseError>;
 
-    /// Parse a value from a lexer with the given `file_id`, failing at the first encountered
-    /// error.
+    /// Parse a value from a lexer with the given `file_id`, failing if there is any error.
+    /// Returns all the errors that the parser recovered from, or only the one that it couldn't
+    /// recover from.
     fn parse_strict<'input>(
         &self,
         alloc: &'ast AstAlloc,
@@ -126,8 +128,10 @@ pub struct StaticFieldPathParser;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CliFieldAssignmentParser;
 
-/// What an entry point parses. This provides the implementation of [ErrorTolerantParser].
+/// An entry point of the grammar, which produces a `T`. Implementing this trait provides the
+/// implementation of [ErrorTolerantParser].
 trait EntryPoint<'ast, T> {
+    /// Parse the whole input. Errors that were recovered from are left in `p`.
     fn parse(p: &mut Parser<'_, 'ast, '_>) -> PResult<T>;
 }
 

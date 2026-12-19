@@ -27,7 +27,7 @@ impl Parser<'_, '_, '_> {
         self.parse_ident_among(EXTENDED_IDENT)
     }
 
-    /// An identifier whose token is one of `accepted`.
+    /// Parse an identifier whose token is one of `accepted`, a subset of [EXTENDED_IDENT].
     fn parse_ident_among(&mut self, accepted: TokenSet) -> PResult<LocIdent> {
         if !self.at(accepted) {
             return Err(self.unexpected());

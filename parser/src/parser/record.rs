@@ -89,8 +89,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // test_err recover_record_incomplete_path
     // { a.b. }
 
-    /// [Self::field_decl], as a recovery point: contrary to the items of other lists, a broken
-    /// field isn't dropped, but replaced by a field whose path is an error node.
+    /// Parse a [Self::field_decl] as a recovery point: contrary to the items of other lists, a
+    /// broken field isn't dropped, but replaced by a field whose path is an error node.
     fn recovered_field_decl(&mut self) -> PResult<FieldDecl<'ast>> {
         Ok(self.recovering(Self::field_decl).unwrap_or_else(|error| {
             FieldDecl::Def(FieldDef {

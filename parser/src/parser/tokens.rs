@@ -155,6 +155,7 @@ token_kinds! {
 }
 
 impl TokenKind {
+    /// The kind of a token.
     pub(super) fn of(token: &Token<'_>) -> TokenKind {
         match token {
             Token::Normal(token) => match token {
@@ -206,6 +207,7 @@ impl<const N: usize> From<[TokenKind; N]> for TokenSet {
 }
 
 impl TokenSet {
+    /// The set of the given kinds.
     pub(super) const fn new(kinds: &[TokenKind]) -> TokenSet {
         let mut bits = 0u128;
         let mut idx = 0;
@@ -218,14 +220,17 @@ impl TokenSet {
         TokenSet(bits)
     }
 
+    /// The kinds that are in this set, in `other`, or in both.
     pub(super) const fn union(self, other: TokenSet) -> TokenSet {
         TokenSet(self.0 | other.0)
     }
 
+    /// Whether `kind` is in this set.
     pub(super) const fn contains(self, kind: TokenKind) -> bool {
         self.0 & (1 << (kind as u8)) != 0
     }
 
+    /// The kinds of this set that aren't in `other`.
     pub(super) const fn difference(self, other: TokenSet) -> TokenSet {
         TokenSet(self.0 & !other.0)
     }
@@ -235,6 +240,7 @@ impl TokenSet {
         self.0 & other.0 == other.0
     }
 
+    /// Whether the set has no kinds.
     pub(super) const fn is_empty(self) -> bool {
         self.0 == 0
     }

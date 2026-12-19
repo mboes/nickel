@@ -44,7 +44,7 @@ impl List {
 }
 
 impl Parser<'_, '_, '_> {
-    /// `item,*` (see [List]).
+    /// Parse `item,*`, up to one of the tokens that end `list`, which isn't consumed (see [List]).
     pub(super) fn parse_list<T>(
         &mut self,
         list: List,
@@ -54,9 +54,9 @@ impl Parser<'_, '_, '_> {
         Ok(items)
     }
 
-    /// `(item ",")* (item | tail)?` (see [List]): a list that may end with a special element, such
-    /// as the `..` of a record pattern. Where an item may start, `tail` parses the tail if it's
-    /// there, or returns `None`.
+    /// Parse `(item ",")* (item | tail)?` (see [List]): a list that may end with a special element,
+    /// such as the `..` of a record pattern. Where an item may start, `tail` parses the tail if
+    /// it's there, or returns `None`.
     pub(super) fn parse_list_with_tail<T, U>(
         &mut self,
         list: List,

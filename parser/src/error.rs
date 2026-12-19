@@ -220,6 +220,7 @@ pub enum ParseError {
 }
 
 impl ParseError {
+    /// Convert an error of the lexer, whose offsets refer to the file `file_id`.
     pub(crate) fn from_lexical(error: LexicalError, file_id: FileId) -> ParseError {
         match error {
             LexicalError::Generic(range) => {

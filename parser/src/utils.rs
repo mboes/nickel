@@ -331,8 +331,7 @@ pub(crate) fn toplevel_let_ident(rec: bool, bindings: &[LetBinding<'_>]) -> Opti
     }
 }
 
-/// Symbolic strings aren't strings: the chunks are reified to a Nickel array and wrapped in a
-/// record instead.
+/// Build the record that a symbolic string stands for, with its prefix and an array of its chunks.
 pub(crate) fn mk_symbolic_string<'ast>(
     alloc: &'ast AstAlloc,
     prefix: &str,
@@ -414,7 +413,7 @@ pub(crate) fn split_field_decls<'ast>(
     (fields, includes, errors)
 }
 
-/// `forall <vars>. <body>`, as nested `forall`s binding one variable each.
+/// Build the type `forall <vars>. <body>`, as nested `forall`s binding one variable each.
 pub(crate) fn mk_forall<'ast>(
     alloc: &'ast AstAlloc,
     vars: Vec<LocIdent>,
@@ -440,7 +439,7 @@ pub(crate) fn mk_forall<'ast>(
         .typ
 }
 
-/// `[| <rows> ; <tail> |]`, as nested row extensions.
+/// Build the type `[| <rows> ; <tail> |]`, as nested row extensions.
 pub(crate) fn mk_enum_type<'ast>(
     alloc: &'ast AstAlloc,
     rows: Vec<EnumRow<'ast>>,
@@ -462,6 +461,8 @@ pub(crate) fn mk_enum_type<'ast>(
     TypeF::Enum(EnumRows(rows))
 }
 
+/// Build the import of the file `path`, whose format is given by its extension. Unknown extensions
+/// stand for Nickel.
 pub fn mk_import_based_on_filename(alloc: &AstAlloc, path: String) -> Node<'_> {
     let path = OsString::from(path);
     let format: Option<InputFormat> = InputFormat::from_path(&path);
@@ -472,6 +473,8 @@ pub fn mk_import_based_on_filename(alloc: &AstAlloc, path: String) -> Node<'_> {
     alloc.import_path(path, format)
 }
 
+/// Build the import of the file `path` with an explicit format. Fails if `format`, which spans
+/// `span`, isn't a known format.
 pub fn mk_import_explicit(
     alloc: &AstAlloc,
     path: String,

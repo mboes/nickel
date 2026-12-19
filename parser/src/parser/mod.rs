@@ -126,8 +126,13 @@ use expected::describe_expected;
 use token_source::{Lexeme, Lexer, TokenSource};
 use tokens::{TokenKind, TokenSet};
 
+/// The result of a parsing function that may fail. The error hasn't been reported yet: propagate it
+/// with `?`, up to a recovery point (see [Parser::recovering]).
 type PResult<T> = Result<T, ParseError>;
 
+/// The state of the parser: the remaining tokens, the errors reported so far, and what's needed to
+/// recover from errors. Rules are methods that consume the tokens of a construct, and return its
+/// AST, allocated in `alloc`.
 struct Parser<'input, 'ast, 'a> {
     alloc: &'ast AstAlloc,
     file_id: FileId,
@@ -149,6 +154,8 @@ struct Parser<'input, 'ast, 'a> {
 }
 
 impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
+    /// Create a parser at the start of the tokens of `lexer`. Positions refer to the file
+    /// `file_id`.
     fn new(alloc: &'ast AstAlloc, file_id: FileId, lexer: &'a mut Lexer<'a, 'input>) -> Self {
         Parser {
             alloc,
@@ -220,7 +227,8 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.tokens.bump()
     }
 
-    /// Consume the current token if it is of the given kind.
+    /// Consume the current token if it is of the given kind, and return whether it was. Otherwise,
+    /// the kind is recorded as expected (see [Self::at]).
     fn eat(&mut self, kind: TokenKind) -> bool {
         let found = self.at(kind);
 
@@ -231,7 +239,9 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         found
     }
 
-    /// Consume the current token and the next one if they are of the given kinds, as `| doc`.
+    /// Consume the current token and the next one if they are of the given kinds, as `| doc`, and
+    /// return whether they were. Otherwise, nothing is consumed, and only `first` is recorded as
+    /// expected.
     fn eat_pair(&mut self, first: TokenKind, second: TokenKind) -> bool {
         let found = self.at(first) && self.nth_at(1, second);
 
@@ -243,7 +253,8 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         found
     }
 
-    /// Consume the current token, which must be of the given kind.
+    /// Consume the current token and return it if it is of the given kind. Otherwise, fail without
+    /// consuming it.
     fn expect(&mut self, kind: TokenKind) -> PResult<Token<'input>> {
         if self.at(kind) {
             Ok(self.bump(kind))
@@ -252,7 +263,8 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         }
     }
 
-    /// The error for an unexpected current token.
+    /// Build the error for an unexpected current token, listing the kinds recorded as expected.
+    /// This doesn't report it (see [Self::report_unexpected]).
     fn unexpected(&mut self) -> ParseError {
         let expected = describe_expected(self.expected);
 

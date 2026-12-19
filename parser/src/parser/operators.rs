@@ -16,12 +16,14 @@ use crate::{
 #[rustfmt::skip]
 pub(super) enum Prec { Neg, Concat, Mul, Add, Not, Merge, Compare, Eq, And, Or, Arrow, Any }
 
+/// The associativity of an infix operator.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Assoc {
     Left,
     Right,
 }
 
+/// An infix operator, on terms or on types.
 #[derive(Clone, Copy)]
 pub(super) enum Infix {
     /// An operator on terms.
@@ -97,6 +99,7 @@ impl Infix {
         (prec < limit || (prec == limit && assoc == Right)).then_some((prec, op))
     }
 
+    /// Look up an operator in [INFIX_OPERATORS]. Returns `None` if `kind` isn't an infix operator.
     fn of(kind: TokenKind) -> Option<(Prec, Assoc, Infix)> {
         // Most of the time, there is no operator: avoid searching the table.
         if !INFIX_OPERATOR.contains(kind) {
@@ -111,7 +114,7 @@ impl Infix {
 }
 
 impl BinOp {
-    /// `left op right`.
+    /// Build the term `left op right`, without a position.
     pub(super) fn apply<'ast>(
         self,
         alloc: &'ast AstAlloc,
@@ -129,6 +132,7 @@ impl BinOp {
         }
     }
 
+    /// Build the function that the operator stands for when it's curried.
     fn eta_expand(self, alloc: &AstAlloc, pos: TermPos) -> Node<'_> {
         match self {
             Strict(op) | Lazy(op) => InfixOp(op).eta_expand(alloc, pos),
@@ -138,7 +142,7 @@ impl BinOp {
     }
 }
 
-/// The function that an operator of [CURRIED_OPERATOR] stands for when it's curried.
+/// Build the function that a curried operator stands for. `kind` must be in [CURRIED_OPERATOR].
 pub(super) fn eta_expand_operator(kind: TokenKind, alloc: &AstAlloc, pos: TermPos) -> Node<'_> {
     match kind {
         T![.] => InfixOp(PrimOp::RecordGet).eta_expand(alloc, pos),

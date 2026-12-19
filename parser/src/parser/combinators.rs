@@ -23,8 +23,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // Recursion
     // ---------------------------------------------------------------------------------------
 
-    /// `f`, continuing on a new stack if the current one is almost full, so that deeply nested
-    /// input doesn't overflow it (see [ensure_stack]).
+    /// Run `f`, on a new stack if the current one is almost full, so that deeply nested input
+    /// doesn't overflow it (see [ensure_stack]).
     ///
     /// Every cycle of the grammar must go through this function. It's called by
     /// [Self::delimited], by [Self::term], for the operands of operators and for the body of a
@@ -37,8 +37,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // Delimiters and optional parts
     // ---------------------------------------------------------------------------------------
 
-    /// `opening f closing`. A missing closing delimiter is reported, and parsing continues as if
-    /// it was there (see [Self::terminated]).
+    /// Parse `opening f closing`. Fails if `opening` is missing or if `f` fails. A missing
+    /// `closing` is only reported (see [Self::terminated]).
     pub(super) fn delimited<T>(
         &mut self,
         opening: TokenKind,
@@ -49,8 +49,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
         self.with_recursion(|p| p.terminated(closing, f))
     }
 
-    /// `f terminator`, for a construct that ends with a closing delimiter or a keyword, such as
-    /// the condition of an `if`, which ends with `then`. Error recovery inside `f` stops at the
+    /// Parse `f terminator`, for a construct that ends with a closing delimiter or a keyword, such
+    /// as the condition of an `if`, which ends with `then`. Error recovery inside `f` stops at the
     /// terminator. A missing terminator is reported, and parsing continues as if it was there.
     ///
     /// This only fails if `f` does, hence the generic error: see [Self::parse_term_until].
@@ -65,13 +65,14 @@ impl<'ast> Parser<'_, 'ast, '_> {
         Ok(result)
     }
 
-    /// `term terminator` (see [Self::terminated]).
+    /// Parse `term terminator` (see [Self::terminated]).
     pub(super) fn parse_term_until(&mut self, terminator: TokenKind) -> Ast<'ast> {
         let Ok(term) = self.terminated(terminator, |p| Ok::<_, Infallible>(p.term()));
         term
     }
 
-    /// `(token f)?`.
+    /// Parse `(token f)?`: if the current token is `token`, consume it and parse with `f`.
+    /// Otherwise, return `None`.
     pub(super) fn after<T>(
         &mut self,
         token: TokenKind,
