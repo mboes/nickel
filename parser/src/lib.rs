@@ -2,13 +2,12 @@
 //!
 //! # Parsing
 //!
-//! There is one parser per entry point of the grammar in [grammar]: [grammar::TermParser] parses a
-//! Nickel file, and others parse a type, a REPL input, etc. They consume the tokens of a
-//! [lexer::Lexer], allocate the AST in an [ast::AstAlloc], and are used through one of those
-//! traits:
+//! There is one parser per entry point of the grammar: [grammar::TermParser] parses a Nickel file,
+//! and others parse a type, a REPL input, etc. They consume the tokens of a [lexer::Lexer],
+//! allocate the AST in an [ast::AstAlloc], and are used through one of the following traits:
 //!
-//! - [ErrorTolerantParser], to get either an AST or errors (`parse_strict`), or an AST along with
-//!   the errors that the parser recovered from (`parse_tolerant`);
+//! - [ErrorTolerantParser], to get either an AST *or* errors (`parse_strict`), or an AST *and* the
+//!   errors that the parser recovered from (`parse_tolerant`);
 //! - [FullyErrorTolerantParser], to always get an AST, whatever the input.
 //!
 //! ```
@@ -28,22 +27,21 @@
 //!
 //! From the source to the AST:
 //!
-//! - [files]: the source files;
-//! - [lexer]: from source code to tokens;
-//! - `parser`: from tokens to an AST. This is the implementation of the parsers, whose
-//!   documentation describes the structure of the code, the conventions and error recovery;
-//! - `uniterm`: the syntax shared by terms and types, which the parser converts to either of them;
-//! - [utils]: helpers for the parser, mostly to build ASTs;
-//! - [error]: lexing and parsing errors.
+//! - [files]: the source files
+//! - [lexer]: from source code to tokens
+//! - `uniterm`: the syntax shared by terms and types, which the parser converts to either of them
+//! - `parser`: from tokens to an AST
+//! - [utils]: helpers for the parser, mostly to build ASTs
+//! - [error]: lexing and parsing errors
 //!
 //! The AST:
 //!
-//! - [ast]: the AST, its allocator and its pretty-printer;
-//! - [typ]: the structure of types, independently from their representation;
-//! - [identifier], [number] and [position]: the leaves of the AST, and the positions in the source;
-//! - [traverse] and [combine]: traits to traverse trees and to combine their parts.
+//! - [ast]: the AST, its allocator and its pretty-printer
+//! - [typ]: the structure of types, independently from their representation
+//! - [identifier], [number] and [position]: the leaves of the AST, and the positions in the source
+//! - [traverse] and [combine]: traits to traverse trees and to combine their parts
 //!
-//! The rest isn't specific to parsing, but is shared with the other crates:
+//! The rest isn't specific to parsing, but shared with the other crates:
 //!
 //! - [environment]: scoped variable environments;
 //! - [metrics]: macros to record metrics, if the `metrics` feature is enabled.
