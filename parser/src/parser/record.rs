@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    list::List,
+    list::ListSpec,
     tokens::{EXTENDED_IDENT, STRING_START, T},
 };
 
@@ -28,7 +28,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         let start = self.start();
         let (decls, ellipsis, tail) = self.delimited(T!['{'], T!['}'], |p| {
             let (decls, ellipsis) = p.parse_list_with_tail(
-                List::RECORD_FIELDS,
+                ListSpec::RECORD_FIELDS,
                 Self::recovered_field_decl,
                 Self::record_ellipsis,
             )?;
@@ -140,7 +140,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
         if self.nth_at(0, T!['[']) {
             let idents = self.delimited(T!['['], T![']'], |p| {
-                p.parse_list(List::INCLUDES, Self::extended_ident)
+                p.parse_list(ListSpec::INCLUDES, Self::extended_ident)
             })?;
 
             let include = |ident| Include {

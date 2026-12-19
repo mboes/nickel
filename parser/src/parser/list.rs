@@ -8,10 +8,11 @@ use super::{
     tokens::{T, TokenKind, TokenSet},
 };
 
-/// A kind of list: which tokens end it, and how to handle errors inside it. To parse a list, pass
-/// one of the constants below to [Parser::parse_list] or [Parser::parse_list_with_tail].
+/// How to parse one of the lists of the grammar, such as the elements of an array or the branches
+/// of a `match`: which tokens end the list, and what to do after an error. There is one constant
+/// for each list, to pass to [Parser::parse_list] or [Parser::parse_list_with_tail].
 #[derive(Clone, Copy)]
-pub(super) struct List {
+pub(super) struct ListSpec {
     /// The tokens that may follow the list: the closing delimiter, and `;` if the list can be
     /// followed by a row variable, as in `{ a : Number; r }`.
     ends: TokenSet,
@@ -23,23 +24,23 @@ pub(super) struct List {
 }
 
 #[rustfmt::skip]
-impl List {
-    pub(super) const MATCH_BRANCHES: List = List::recovering(&[T!['}']]);
-    pub(super) const ARRAY_ELEMENTS: List = List::recovering(&[T![']']]);
-    pub(super) const ENUM_ROWS: List = List::recovering(&[T!["|]"], T![;]]);
-    pub(super) const RECORD_FIELDS: List = List::recovering(&[T!['}'], T![;]]);
-    pub(super) const INCLUDES: List = List::strict(&[T![']']]);
-    pub(super) const RECORD_PATTERN_FIELDS: List = List::strict(&[T!['}']]);
-    pub(super) const ARRAY_PATTERN_ELEMENTS: List = List::strict(&[T![']']]);
+impl ListSpec {
+    pub(super) const MATCH_BRANCHES: ListSpec = ListSpec::recovering(&[T!['}']]);
+    pub(super) const ARRAY_ELEMENTS: ListSpec = ListSpec::recovering(&[T![']']]);
+    pub(super) const ENUM_ROWS: ListSpec = ListSpec::recovering(&[T!["|]"], T![;]]);
+    pub(super) const RECORD_FIELDS: ListSpec = ListSpec::recovering(&[T!['}'], T![;]]);
+    pub(super) const INCLUDES: ListSpec = ListSpec::strict(&[T![']']]);
+    pub(super) const RECORD_PATTERN_FIELDS: ListSpec = ListSpec::strict(&[T!['}']]);
+    pub(super) const ARRAY_PATTERN_ELEMENTS: ListSpec = ListSpec::strict(&[T![']']]);
 
-    /// A list that continues after an error.
-    const fn recovering(ends: &[TokenKind]) -> List {
-        List { ends: TokenSet::new(ends), recovers: true }
+    /// The specification of a list that continues after an error.
+    const fn recovering(ends: &[TokenKind]) -> ListSpec {
+        ListSpec { ends: TokenSet::new(ends), recovers: true }
     }
 
-    /// A list that fails if one of its items does.
-    const fn strict(ends: &[TokenKind]) -> List {
-        List { ends: TokenSet::new(ends), recovers: false }
+    /// The specification of a list that fails if one of its items does.
+    const fn strict(ends: &[TokenKind]) -> ListSpec {
+        ListSpec { ends: TokenSet::new(ends), recovers: false }
     }
 }
 
@@ -50,10 +51,10 @@ impl Parser<'_, '_, '_> {
     /// list: the caller must check it, which [Self::delimited] does.
     pub(super) fn parse_list<T>(
         &mut self,
-        list: List,
+        spec: ListSpec,
         item: impl FnMut(&mut Self) -> ParseResult<T>,
     ) -> ParseResult<Vec<T>> {
-        let (items, _) = self.parse_list_with_tail(list, item, |_| Ok(None::<Infallible>))?;
+        let (items, _) = self.parse_list_with_tail(spec, item, |_| Ok(None::<Infallible>))?;
         Ok(items)
     }
 
@@ -65,23 +66,23 @@ impl Parser<'_, '_, '_> {
     /// anything, if the tail isn't there.
     pub(super) fn parse_list_with_tail<T, U>(
         &mut self,
-        list: List,
+        spec: ListSpec,
         mut item: impl FnMut(&mut Self) -> ParseResult<T>,
         mut tail: impl FnMut(&mut Self) -> ParseResult<Option<U>>,
     ) -> ParseResult<(Vec<T>, Option<U>)> {
         let mut items = Vec::new();
 
-        while !self.at(list.ends) {
+        while !self.at(spec.ends) {
             if let Some(tail) = tail(self)? {
                 return Ok((items, Some(tail)));
             }
 
-            if list.recovers {
+            if spec.recovers {
                 if let Ok(item) = self.recovering(&mut item) {
                     items.push(item);
                 }
 
-                if !self.list_separator(list.ends) {
+                if !self.list_separator(spec.ends) {
                     break;
                 }
             } else {

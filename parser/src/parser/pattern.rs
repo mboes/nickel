@@ -55,7 +55,7 @@
 
 use super::{
     ParseResult, Parser,
-    list::List,
+    list::ListSpec,
     tokens::{
         BOOLEAN, CONSTANT_PATTERN_START, ENUM_ARG_START, ENUM_TAG_START, IDENT, PATTERN_START, T,
     },
@@ -317,7 +317,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['{'], T!['}'], |p| {
             p.parse_list_with_tail(
-                List::RECORD_PATTERN_FIELDS,
+                ListSpec::RECORD_PATTERN_FIELDS,
                 Self::field_pattern,
                 Self::ellipsis,
             )
@@ -374,7 +374,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn array_pattern(&mut self) -> ParseResult<ArrayPattern<'ast>> {
         let start = self.start();
         let (patterns, tail) = self.delimited(T!['['], T![']'], |p| {
-            p.parse_list_with_tail(List::ARRAY_PATTERN_ELEMENTS, Self::pattern, Self::ellipsis)
+            p.parse_list_with_tail(
+                ListSpec::ARRAY_PATTERN_ELEMENTS,
+                Self::pattern,
+                Self::ellipsis,
+            )
         })?;
 
         Ok(ArrayPattern {

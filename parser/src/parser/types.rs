@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    list::List,
+    list::ListSpec,
     tokens::{ATOM_START, BUILTIN_TYPE, T},
 };
 
@@ -129,7 +129,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `enum_type = "[|" enum_row,* (";" ident)? "|]"`
     pub(super) fn enum_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.delimited(T!["[|"], T!["|]"], |p| {
-            let rows = p.parse_list(List::ENUM_ROWS, Self::enum_row)?;
+            let rows = p.parse_list(ListSpec::ENUM_ROWS, Self::enum_row)?;
             let tail = p.after(T![;], Self::ident)?;
             Ok(mk_enum_type(p.alloc, rows, tail))
         })

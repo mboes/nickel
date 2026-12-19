@@ -5,7 +5,7 @@ use std::iter;
 
 use super::{
     ParseResult, Parser,
-    list::List,
+    list::ListSpec,
     operators::{Assoc, CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
     primops::{PrimOpSyntax, primop_syntax},
     tokens::{
@@ -396,7 +396,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn match_expr(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![match]);
         let branches = self.delimited(T!['{'], T!['}'], |p| {
-            p.parse_list(List::MATCH_BRANCHES, Self::match_branch)
+            p.parse_list(ListSpec::MATCH_BRANCHES, Self::match_branch)
         })?;
 
         Ok(self.alloc.match_expr(branches))
@@ -507,7 +507,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `array = "[" term,* "]"`
     fn array(&mut self) -> ParseResult<Node<'ast>> {
         let elts = self.delimited(T!['['], T![']'], |p| {
-            p.parse_list(List::ARRAY_ELEMENTS, |p| Ok(p.term()))
+            p.parse_list(ListSpec::ARRAY_ELEMENTS, |p| Ok(p.term()))
         })?;
 
         Ok(self.alloc.array(elts))
