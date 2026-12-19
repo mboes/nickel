@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    tokens::{ENUM_TAG_START, STRING_START, T, TokenKind},
+    token::{ENUM_TAG_START, STRING_START, T, TokenKind},
 };
 
 use crate::{

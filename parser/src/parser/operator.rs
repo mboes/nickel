@@ -15,7 +15,7 @@
 //!
 //! [^norvell]: Theodore S. Norvell, *Parsing Expressions by Recursive Descent*, 1999.
 
-use super::tokens::{T, TokenKind, TokenSet};
+use super::token::{T, TokenKind, TokenSet};
 
 use crate::{
     app,

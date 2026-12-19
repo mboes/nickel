@@ -56,7 +56,7 @@
 use super::{
     ParseResult, Parser,
     list::ListSpec,
-    tokens::{
+    token::{
         BOOLEAN, CONSTANT_PATTERN_START, ENUM_ARG_START, ENUM_TAG_START, IDENT, PATTERN_START, T,
     },
 };

@@ -6,9 +6,9 @@ use std::iter;
 use super::{
     ParseResult, Parser,
     list::ListSpec,
-    operators::{Assoc, CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
-    primops::{PrimOpSyntax, primop_syntax},
-    tokens::{
+    operator::{Assoc, CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
+    primop::{PrimOpSyntax, primop_syntax},
+    token::{
         ANNOT_START, ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT,
         STRING_START, T, TERM_START, TokenKind,
     },
@@ -234,7 +234,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// An expression whose operators bind tighter than `min_prec`. Prefix operators and
     /// right-associative operators may also bind as tight: `- - x` and `a -> b -> c` are valid.
     /// `prec` is the precedence of the infix operator. This is Pratt parsing: see
-    /// [super::operators].
+    /// [super::operator].
     fn infix(&mut self, min_prec: Prec) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
 
@@ -343,7 +343,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     ///            | PRIM_OP atom{n}
     /// ```
     ///
-    /// where `n` is the arity of the operator (see [super::primops]).
+    /// where `n` is the arity of the operator (see [super::primop]).
     fn primop_app(&mut self) -> ParseResult<Ast<'ast>> {
         let start = self.start();
         let Token::Normal(token) = self.bump(TokenKind::PrimOp) else {

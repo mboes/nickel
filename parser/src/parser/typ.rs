@@ -3,7 +3,7 @@
 use super::{
     ParseResult, Parser,
     list::ListSpec,
-    tokens::{ATOM_START, BUILTIN_TYPE, T},
+    token::{ATOM_START, BUILTIN_TYPE, T},
 };
 
 use crate::{

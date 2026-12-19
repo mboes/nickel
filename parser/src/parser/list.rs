@@ -5,7 +5,7 @@ use std::convert::Infallible;
 
 use super::{
     ParseResult, Parser,
-    tokens::{T, TokenKind, TokenSet},
+    token::{T, TokenKind, TokenSet},
 };
 
 /// How to parse one of the lists of the grammar, such as the elements of an array or the branches

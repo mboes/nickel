@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use super::tokens::TokenKind;
+use super::token::TokenKind;
 use crate::{
     error::LexicalError,
     lexer::{SpannedToken, Token},

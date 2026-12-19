@@ -1,8 +1,8 @@
 //! The description of expected tokens in error messages.
 
 use super::{
-    operators::INFIX_OPERATOR,
-    tokens::{
+    operator::INFIX_OPERATOR,
+    token::{
         ATOM_START, EXTENDED_IDENT, IDENT, PATTERN_START, STRING_START, T, TERM_START, TokenSet,
     },
 };

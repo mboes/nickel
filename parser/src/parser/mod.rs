@@ -5,25 +5,25 @@
 //! The rules of the grammar:
 //!
 //! - [term]: the syntax of terms
-//! - [operators]: infix operators, with their precedence and associativity
-//! - [types]: the syntax of types
+//! - [operator]: infix operators, with their precedence and associativity
+//! - [typ]: the syntax of types
 //! - [record]: record literals (terms and types) and field paths
 //! - [annot]: type, contract and metadata annotations
 //! - [pattern]: the syntax of patterns
-//! - [strings]: strings and enum tags
-//! - [terminals]: identifiers, numbers and booleans
-//! - [entry_points]: the public parsers, for a term, a type, etc
+//! - [string]: strings and enum tags
+//! - [terminal]: identifiers, numbers and booleans
+//! - [entry_point]: the public parsers, for a term, a type, etc
 //!
 //! The engine:
 //!
 //! - this module: the state of the parser, and the functions to look ahead and consume tokens
-//! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
+//! - [combinator]: delimiters, optional parts, positions and conversions of uniterms
 //! - [list]: comma-separated lists, with a table of those that may be empty
 //! - [recovery]: error reporting and recovery
 //! - [expected]: the description of expected tokens in error messages
 //! - [token_source]: lookahead over the lexer
-//! - [tokens]: token kinds, and the token sets of the grammar
-//! - [primops]: the table of primitive operators
+//! - [token]: token kinds, and the token sets of the grammar
+//! - [primop]: the table of primitive operators
 //!
 //! Building ASTs that takes more than a constructor is done by functions of [crate::utils].
 //!
@@ -35,7 +35,7 @@
 //! | Notation         | Meaning                                                                 |
 //! |------------------|-------------------------------------------------------------------------|
 //! | `"let"`          | a keyword or punctuation token                                          |
-//! | `IDENT`          | a token with data, or a token of a set of `tokens`                      |
+//! | `IDENT`          | a token with data, or a token of a set defined in `token`               |
 //! | `term`           | another rule                                                            |
 //! | `a b`, `a \| b`  | `a` followed by `b`, `a` or `b`                                         |
 //! | `a?`, `a*`, `a+` | `a` zero or one time, any number of times, at least once                |
@@ -99,23 +99,23 @@
 //! before parsing it, and uses the end of the last consumed token (`Parser::prev_end`) afterwards.
 
 mod annot;
-mod combinators;
-mod entry_points;
+mod combinator;
+mod entry_point;
 mod expected;
 mod list;
-mod operators;
+mod operator;
 mod pattern;
-mod primops;
+mod primop;
 mod record;
 mod recovery;
-mod strings;
+mod string;
 mod term;
-mod terminals;
+mod terminal;
+mod token;
 mod token_source;
-mod tokens;
-mod types;
+mod typ;
 
-pub use entry_points::{
+pub use entry_point::{
     CliFieldAssignmentParser, ErrorTolerantParser, ExtendedTerm, ExtendedTermParser,
     FixedTypeParser, FullyErrorTolerantParser, StaticFieldPathParser, TermParser,
 };
@@ -123,8 +123,8 @@ pub use entry_points::{
 use crate::{ast::AstAlloc, error::ParseError, files::FileId, lexer::Token, utils::mk_span};
 
 use expected::describe_expected;
+use token::{TokenKind, TokenSet};
 use token_source::{Lexeme, Lexer, TokenSource};
-use tokens::{TokenKind, TokenSet};
 
 /// The result of a parsing function that may fail. The error hasn't been reported yet: propagate it
 /// with `?`, up to a recovery point (see [Parser::recovering]).

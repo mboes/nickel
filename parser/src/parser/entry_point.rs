@@ -3,7 +3,7 @@
 
 use super::{
     ParseResult, Parser,
-    tokens::{T, TokenKind},
+    token::{T, TokenKind},
 };
 
 use crate::{

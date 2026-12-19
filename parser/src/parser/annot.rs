@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    tokens::{ANNOT_START, T, TokenKind},
+    token::{ANNOT_START, T, TokenKind},
 };
 
 use crate::{

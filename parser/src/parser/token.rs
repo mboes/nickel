@@ -1,7 +1,7 @@
 //! Token kinds, a compact, fieldless view of the lexer's tokens used for dispatching and lookahead,
 //! and the sets of token kinds that the grammar refers to.
 
-use super::primops::primop_syntax;
+use super::primop::primop_syntax;
 use crate::lexer::{MultiStringToken, NormalToken, StringToken, Token};
 
 /// Define [TokenKind] from a table. Each row has the name of the kind, its spelling (for keywords
@@ -21,7 +21,7 @@ macro_rules! token_kinds {
         /// The kind of a keyword or punctuation token, written as it appears in the source:
         /// `T![let]`, `T![=>]`. Brackets and quotes are quoted: `T!['{']`, `T!["[|"]`.
         macro_rules! T {
-            $($([$($spelling)+] => { $crate::parser::tokens::TokenKind::$kind };)?)*
+            $($([$($spelling)+] => { $crate::parser::token::TokenKind::$kind };)?)*
         }
 
         pub(super) use T;

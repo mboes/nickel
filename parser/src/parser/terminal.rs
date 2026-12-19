@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    tokens::{BOOLEAN, EXTENDED_IDENT, IDENT, T, TokenKind, TokenSet},
+    token::{BOOLEAN, EXTENDED_IDENT, IDENT, T, TokenKind, TokenSet},
 };
 
 use crate::{

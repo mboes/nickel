@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use super::{ParseResult, Parser, tokens::TokenKind};
+use super::{ParseResult, Parser, token::TokenKind};
 
 use crate::{
     ast::{

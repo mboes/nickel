@@ -3,7 +3,7 @@
 use super::{
     ParseResult, Parser,
     list::ListSpec,
-    tokens::{EXTENDED_IDENT, STRING_START, T},
+    token::{EXTENDED_IDENT, STRING_START, T},
 };
 
 use crate::{
