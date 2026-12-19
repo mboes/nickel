@@ -4,26 +4,26 @@
 //!
 //! The rules of the grammar:
 //!
-//! - `expr`: terms
-//! - `operators`: infix operators, with their precedence and associativity
-//! - `types`: types
-//! - `record`: record literals (terms and types) and field paths
-//! - `annot`: type, contract and metadata annotations
-//! - `pattern`: patterns
-//! - `strings`: strings and enum tags
-//! - `terminals`: identifiers, numbers and booleans
-//! - `entry_points`: the public parsers, for a term, a type, etc
+//! - [expr]: the syntax of terms
+//! - [operators]: infix operators, with their precedence and associativity
+//! - [types]: the syntax of types
+//! - [record]: record literals (terms and types) and field paths
+//! - [annot]: type, contract and metadata annotations
+//! - [pattern]: the syntax of patterns
+//! - [strings]: strings and enum tags
+//! - [terminals]: identifiers, numbers and booleans
+//! - [entry_points]: the public parsers, for a term, a type, etc
 //!
 //! The engine:
 //!
 //! - this module: the state of the parser, and the functions to test and consume tokens
-//! - `combinators`: delimiters, optional parts, positions and conversions of uniterms
-//! - `list`: comma-separated lists, with the table of all the lists of the grammar
-//! - `recovery`: error reporting and recovery
-//! - `expected`: the description of expected tokens in error messages
-//! - `token_source`: lookahead over the lexer
-//! - `tokens`: token kinds, and the token sets of the grammar
-//! - `primops`: the table of primitive operators
+//! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
+//! - [list]: comma-separated lists, with the table of all the lists of the grammar
+//! - [recovery]: error reporting and recovery
+//! - [expected]: the description of expected tokens in error messages
+//! - [token_source]: lookahead over the lexer
+//! - [tokens]: token kinds, and the token sets of the grammar
+//! - [primops]: the table of primitive operators
 //!
 //! Building ASTs that takes more than a constructor is done by functions of [crate::utils].
 //!
