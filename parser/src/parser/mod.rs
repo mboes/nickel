@@ -16,7 +16,7 @@
 //!
 //! The engine:
 //!
-//! - this module: the state of the parser, and the functions to test and consume tokens
+//! - this module: the state of the parser, and the functions to look ahead and consume tokens
 //! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
 //! - [list]: comma-separated lists, with the table of all the lists of the grammar
 //! - [recovery]: error reporting and recovery
@@ -49,11 +49,12 @@
 //!
 //! - **Writing tokens.** Keyword and punctuation tokens are written as they are spelled, with the
 //!   `T!` macro (`T![let]`, `T![=>]`, `T!['{']`).
-//! - **Testing tokens.** There are three ways of looking at the next tokens:
-//!   - `at(set)` asks whether the grammar accepts the current token here. The tested tokens are
-//!     listed as expected if it turns out that nothing accepts the current token.
-//!   - `nth_at(n, set)` is pure lookahead: it helps to choose between alternatives, or tests for
-//!     something that shouldn't be suggested to the user.
+//! - **Looking ahead.** There are three ways of looking at the next tokens:
+//!   - `at(set)` asks whether the grammar accepts the current token here. The tokens of `set`
+//!     are listed as expected if it turns out that nothing accepts the current token.
+//!   - `nth_at(n, set)` checks the `n`-th next token, without listing anything as expected. It
+//!     helps to choose between alternatives, or to look for something that shouldn't be suggested
+//!     to the user.
 //!   - `match self.peek()` dispatches between the alternatives of a rule.
 //! - **Consuming tokens.** `bump(set)` consumes a token known to be there: a rule that starts with
 //!   `bump` must only be called at one of these tokens. `expect(kind)` fails if the token is
@@ -138,8 +139,8 @@ struct Parser<'input, 'ast, 'a> {
     /// The position of the current token when the last syntax error was reported. Used to report
     /// only one error per position.
     last_error_at: Option<usize>,
-    /// The kinds of tokens that were tested at the current position, which is what the parser
-    /// would have accepted. Reset when a token is consumed.
+    /// The kinds of tokens that the parser would have accepted at the current position, as recorded
+    /// by [Self::expecting]. Reset when a token is consumed.
     expected: TokenSet,
     /// The terminators that the enclosing constructs are waiting for, innermost last: the
     /// closing delimiters of delimited constructs (records, arrays, ...), and keywords such as
@@ -162,12 +163,12 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Testing tokens
+    // Lookahead
     // ---------------------------------------------------------------------------------------
 
     /// Whether the grammar accepts the current token here, as one of the given kinds. Records
-    /// them as expected at the current position, for error messages: use [Self::nth_at] for pure
-    /// lookahead.
+    /// them as expected at the current position, for error messages: use [Self::nth_at] to look
+    /// ahead without recording anything.
     fn at(&mut self, set: impl Into<TokenSet>) -> bool {
         let set = set.into();
         self.expecting(set);
@@ -175,6 +176,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     }
 
     /// Whether the `n`-th next token (`0` is the current token) is of one of the given kinds.
+    /// Contrary to [Self::at], this doesn't record them as expected.
     fn nth_at(&mut self, n: usize, set: impl Into<TokenSet>) -> bool {
         set.into().contains(self.tokens.nth(n))
     }
