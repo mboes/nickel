@@ -12,7 +12,7 @@
 //! - [pattern]: the syntax of patterns
 //! - [string]: strings and enum tags
 //! - [terminal]: identifiers, numbers and booleans
-//! - [entry_point]: the public parsers, for a term, a type, etc
+//! - [entry_points]: the public parsers, for a term, a type, etc
 //!
 //! The engine:
 //!
@@ -100,7 +100,7 @@
 
 mod annot;
 mod combinator;
-mod entry_point;
+mod entry_points;
 mod expected;
 mod list;
 mod operator;
@@ -115,7 +115,7 @@ mod token;
 mod token_source;
 mod typ;
 
-pub use entry_point::{
+pub use entry_points::{
     CliFieldAssignmentParser, ErrorTolerantParser, ExtendedTerm, ExtendedTermParser,
     FixedTypeParser, FullyErrorTolerantParser, StaticFieldPathParser, TermParser,
 };
