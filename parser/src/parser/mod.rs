@@ -240,19 +240,6 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         found
     }
 
-    /// Consume the next two tokens if they are of the given kinds, such as `| doc`, and do nothing
-    /// if either isn't. Returns `true` if the tokens were consumed.
-    ///
-    /// This is [Self::eat] for two tokens, but error messages only list `first` as expected.
-    fn eat_pair(&mut self, first: TokenKind, second: TokenKind) -> bool {
-        let found = self.at(first) && self.nth_at(1, second);
-        if found {
-            self.bump(first);
-            self.bump(second);
-        }
-        found
-    }
-
     /// Consume the current token and return it if it is of the given kind. Otherwise, fail without
     /// consuming it.
     fn expect(&mut self, kind: TokenKind) -> ParseResult<Token<'input>> {

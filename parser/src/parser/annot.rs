@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    tokens::{ANNOT_START, T},
+    tokens::{ANNOT_START, T, TokenKind},
 };
 
 use crate::{
@@ -56,7 +56,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn let_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<LetMetadata<'ast>> {
         let mut metadata = LetMetadata::default();
 
-        if self.eat_pair(T![|], T![doc]) {
+        if self.eat_metadata(T![doc]) {
             let doc = self.static_string()?;
             metadata.doc = Some(self.alloc.alloc_str(&doc));
         } else {
@@ -77,21 +77,34 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn field_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<FieldMetadata<'ast>> {
         let mut metadata = FieldMetadata::default();
 
-        if self.eat_pair(T![|], T![default]) {
+        if self.eat_metadata(T![default]) {
             metadata.priority = MergePriority::Bottom;
-        } else if self.eat_pair(T![|], T![force]) {
+        } else if self.eat_metadata(T![force]) {
             metadata.priority = MergePriority::Top;
-        } else if self.eat_pair(T![|], T![priority]) {
+        } else if self.eat_metadata(T![priority]) {
             metadata.priority = MergePriority::Numeral(self.signed_number()?);
-        } else if self.eat_pair(T![|], T![optional]) {
+        } else if self.eat_metadata(T![optional]) {
             metadata.opt = true;
-        } else if self.eat_pair(T![|], T![not_exported]) {
+        } else if self.eat_metadata(T![not_exported]) {
             metadata.not_exported = true;
         } else {
             metadata = self.let_annot_atom(typ)?.into();
         }
 
         Ok(metadata)
+    }
+
+    /// Consume `"|" keyword` if it's what comes next, and do nothing if it isn't. Returns `true` if
+    /// the tokens were consumed.
+    ///
+    /// Error messages only list `|` as expected, not `keyword`.
+    fn eat_metadata(&mut self, keyword: TokenKind) -> bool {
+        let found = self.at(T![|]) && self.nth_at(1, keyword);
+        if found {
+            self.bump(T![|]);
+            self.bump(keyword);
+        }
+        found
     }
 
     /// Parse any number of annotations with `atom`, and combine them.
