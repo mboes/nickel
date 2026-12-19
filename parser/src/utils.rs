@@ -319,12 +319,20 @@ pub fn mk_let<'ast>(
     Ok(alloc.let_block(bindings, body, rec))
 }
 
-/// The identifier bound by the bindings of a `let`, if they can be a top-level let-binding: there
-/// must be a single binding, of a single identifier, which isn't recursive.
-pub(crate) fn toplevel_let_ident(rec: bool, bindings: &[LetBinding<'_>]) -> Option<LocIdent> {
+/// Build a top-level let-binding from the bindings of a `let`: an identifier, and its value with
+/// the annotation of the binding. The documentation of the binding is ignored. Return `None` unless
+/// there is a single binding, of a single identifier, which isn't recursive.
+pub(crate) fn mk_toplevel_let<'ast>(
+    alloc: &'ast AstAlloc,
+    rec: bool,
+    bindings: &[LetBinding<'ast>],
+) -> Option<(LocIdent, Ast<'ast>)> {
     match bindings {
         [binding] if !rec && binding.pattern.alias.is_none() => match binding.pattern.data {
-            PatternData::Any(id) => Some(id),
+            PatternData::Any(id) => {
+                let annotation = binding.metadata.annotation.clone();
+                Some((id, annotation.attach_to_ast(alloc, binding.value.clone())))
+            }
             _ => None,
         },
         _ => None,

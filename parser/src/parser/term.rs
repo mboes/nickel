@@ -24,7 +24,7 @@ use crate::{
     uniterm::{UniTerm, UniTermNode},
     utils::{
         AttachToAst, mk_access, mk_import_based_on_filename, mk_import_explicit, mk_let,
-        toplevel_let_ident,
+        mk_toplevel_let,
     },
 };
 
@@ -50,7 +50,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
     /// ```text
     /// extended_term = term
-    ///               | "let" let_bindings
+    ///               | let_bindings
     /// ```
     ///
     /// The second alternative is a top-level let-binding, for the REPL. It must be followed by the
@@ -65,21 +65,14 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
             // Until we reach the end of the input or `in`, we can't tell which alternative it is.
             let start = p.start();
-            p.bump(T![let]);
-            p.open(T![in]);
-            let (rec, mut bindings) = p.let_bindings()?;
+            let (rec, bindings) = p.let_bindings()?;
 
-            // The documentation of a top-level let-binding is dropped.
             if p.nth_at(0, TokenKind::Eof)
-                && let Some(id) = toplevel_let_ident(rec, &bindings)
-                && let Some(binding) = bindings.pop()
+                && let Some((id, value)) = mk_toplevel_let(p.alloc, rec, &bindings)
             {
-                let annotation = binding.metadata.annotation;
-                let value = annotation.attach_to_ast(p.alloc, binding.value);
                 return Ok(ExtendedTerm::ToplevelLet(id, value));
             }
 
-            p.close(T![in]);
             let node = p.let_body(rec, bindings);
             Ok(ExtendedTerm::Term(p.convert_to_term(node.into(), start)))
         })
@@ -121,17 +114,18 @@ impl<'ast> Parser<'_, 'ast, '_> {
         Ok(annot.attach_to_ast(self.alloc, expr).into())
     }
 
-    /// `let_in = "let" let_bindings "in" let_body`
+    /// `let_in = let_bindings let_body`
     fn let_in(&mut self) -> ParseResult<Node<'ast>> {
-        self.bump(T![let]);
-        let (rec, bindings) = self.terminated(T![in], Self::let_bindings)?;
+        let (rec, bindings) = self.let_bindings()?;
         Ok(self.let_body(rec, bindings))
     }
 
-    /// `let_bindings = "rec"? let_binding,+`
+    /// `let_bindings = "let" "rec"? let_binding,+`
     ///
-    /// Returns whether the bindings are recursive.
+    /// Returns whether the bindings are recursive. The `in` is left to [Self::let_body].
     fn let_bindings(&mut self) -> ParseResult<(bool, Vec<LetBinding<'ast>>)> {
+        self.bump(T![let]);
+        self.open(T![in]);
         let rec = self.eat(T![rec]);
         let mut bindings = vec![self.let_binding()?];
         while self.eat(T![,]) && !self.at(T![in]) {
@@ -140,10 +134,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
         Ok((rec, bindings))
     }
 
-    /// `let_body = term`
+    /// `let_body = "in" term`
     ///
     /// Returns the whole let-binding.
     fn let_body(&mut self, rec: bool, bindings: Vec<LetBinding<'ast>>) -> Node<'ast> {
+        self.close(T![in]);
         let body = self.term();
         self.node_or_error(mk_let(self.alloc, rec, bindings, body))
     }
