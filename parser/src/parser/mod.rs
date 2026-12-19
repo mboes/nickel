@@ -4,7 +4,7 @@
 //!
 //! The rules of the grammar:
 //!
-//! - [expr]: the syntax of terms
+//! - [term]: the syntax of terms
 //! - [operators]: infix operators, with their precedence and associativity
 //! - [types]: the syntax of types
 //! - [record]: record literals (terms and types) and field paths
@@ -102,7 +102,6 @@ mod annot;
 mod combinators;
 mod entry_points;
 mod expected;
-mod expr;
 mod list;
 mod operators;
 mod pattern;
@@ -110,6 +109,7 @@ mod primops;
 mod record;
 mod recovery;
 mod strings;
+mod term;
 mod terminals;
 mod token_source;
 mod tokens;
