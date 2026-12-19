@@ -11,7 +11,6 @@ use super::error::ParseError;
 use crate::{
     app,
     ast::{
-        Number,
         pattern::{PatternData, bindings::Bindings as _},
         record::{FieldDef, FieldMetadata, Include},
         typ::{EnumRow, EnumRows, Type, TypeUnr},
@@ -25,16 +24,6 @@ use crate::{
     primop_app,
     typ::{EnumRowsF, TypeF, VarKind},
 };
-
-pub struct ParseNumberError;
-
-pub fn parse_number_sci(slice: &str) -> Result<Number, ParseNumberError> {
-    Number::from_sci_str(slice).ok_or(ParseNumberError)
-}
-
-pub fn parse_number_base(base: u8, slice: &str) -> Result<Number, ParseNumberError> {
-    Number::from_str_radix(slice, base).ok_or(ParseNumberError)
-}
 
 /// A record field declaration, that can be either a standard field definition or an `include`
 /// expression.

@@ -49,7 +49,7 @@
 //! - `uniterm` (private): the syntax shared by terms and types, which the parser converts to either
 //!   of them
 //! - `parser` (private): from tokens to an AST
-//! - [utils]: helpers for the parser, mostly to build ASTs
+//! - `utils` (private): helpers for the parser, mostly to build ASTs
 //! - [error]: lexing and parsing errors
 //!
 //! The AST:
@@ -78,7 +78,7 @@ pub mod position;
 pub mod traverse;
 pub mod typ;
 pub(crate) mod uniterm;
-pub mod utils;
+pub(crate) mod utils;
 
 #[cfg(test)]
 mod tests;
