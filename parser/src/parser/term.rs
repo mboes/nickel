@@ -402,36 +402,45 @@ impl<'ast> Parser<'_, 'ast, '_> {
     // Atoms
     // ---------------------------------------------------------------------------------------
 
-    /// `atom = atom_base ("." (extended_ident | string))*`
+    /// `atom = atom_base field_access*`
+    ///
+    /// Field accesses are left-associative: `a.b.c` is `(a.b).c`. They are parsed with a loop,
+    /// because a rule that starts with itself (`atom = atom field_access`) would recurse forever.
     pub(super) fn atom(&mut self) -> ParseResult<UniTerm<'ast>> {
         let start = self.start();
         let mut atom = self.atom_base()?;
 
         while self.at(T![.]) {
             let record = self.convert_to_term(atom, start);
-            let dot_start = self.start();
-            self.bump(T![.]);
-
-            let node = if self.at(EXTENDED_IDENT) {
-                let field = self.extended_ident()?;
-                self.alloc
-                    .prim_op(PrimOp::RecordStatAccess(field), iter::once(record))
-            } else if self.at(STRING_START) {
-                let field = self.string()?;
-                mk_access(self.alloc, field, record)
-            } else {
-                // A dynamic access, whose field is an error node.
-                //
-                // test_err recover_missing_field_access
-                // let r = { a = 1 } in r. + 1
-                let field = self.report_missing_field(dot_start);
-                self.alloc.prim_op(PrimOp::RecordGet, [field, record])
-            };
-
-            atom = node.spanned(self.pos_from(start)).into();
+            let access = self.field_access(record)?;
+            atom = access.spanned(self.pos_from(start)).into();
         }
 
         Ok(atom)
+    }
+
+    // test_err recover_missing_field_access
+    // let r = { a = 1 } in r. + 1
+
+    /// `field_access = "." (extended_ident | string)`
+    ///
+    /// Returns the access to the field of `record`. If the field is missing, this is a dynamic
+    /// access, whose field is an error node.
+    fn field_access(&mut self, record: Ast<'ast>) -> ParseResult<Node<'ast>> {
+        let dot_start = self.start();
+        self.bump(T![.]);
+
+        Ok(if self.at(EXTENDED_IDENT) {
+            let field = self.extended_ident()?;
+            self.alloc
+                .prim_op(PrimOp::RecordStatAccess(field), iter::once(record))
+        } else if self.at(STRING_START) {
+            let field = self.string()?;
+            mk_access(self.alloc, field, record)
+        } else {
+            let field = self.report_missing_field(dot_start);
+            self.alloc.prim_op(PrimOp::RecordGet, [field, record])
+        })
     }
 
     /// ```text
