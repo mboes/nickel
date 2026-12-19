@@ -355,12 +355,13 @@ impl<'ast> Parser<'_, 'ast, '_> {
             PrimOpSyntax::EnumEmbed => (PrimOp::EnumEmbed(self.ident()?), 1),
             PrimOpSyntax::Prefix(op, arity) => (op, arity),
             PrimOpSyntax::Disabled { feature } => {
+                // The arguments, if any, are parsed as applications of the error node.
+                let span = self.span_from(start);
                 let error = ParseError::DisabledFeature {
                     feature: feature.into(),
-                    span: self.span_from(start),
+                    span,
                 };
-                let (_, pos) = self.spanned(Self::atom)?;
-                return Ok(self.semantic_error(error, pos));
+                return Ok(self.semantic_error(error, span.into()));
             }
         };
 

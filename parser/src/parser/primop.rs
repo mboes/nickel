@@ -13,7 +13,7 @@ pub(super) enum PrimOpSyntax {
     Prefix(PrimOp, usize),
     /// `"%enum/embed%" ident atom`
     EnumEmbed,
-    /// `"%op%" atom`: an operator that needs a feature of this crate that is disabled.
+    /// `"%op%"`: an operator of any arity, which needs a feature of this crate that is disabled.
     #[cfg_attr(feature = "nix-experimental", allow(dead_code))]
     Disabled { feature: &'static str },
 }
