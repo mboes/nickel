@@ -23,7 +23,24 @@
 //! assert!(ast.is_ok());
 //! ```
 //!
+//! # Error recovery
+//!
+//! [grammar::TermParser] always produces an AST, even if the input is invalid. The parts that
+//! couldn't be parsed are [ast::Node::ParseError] nodes, except for broken match branches and rows
+//! of enum types, which are dropped. The language server relies on this to analyze incomplete
+//! programs. The other parsers recover from errors inside terms in the same way, but may fail on
+//! other errors.
+//!
+//! At most one syntax error is reported at a given position. The lexer stops at the first lexical
+//! error, so no syntax error is reported after it.
+//!
+//! The parser doesn't limit how deeply constructs can be nested: it allocates more stack when
+//! needed.
+//!
 //! # Modules
+//!
+//! The grammar and the internals of the parser are documented in private modules. To read their
+//! documentation, use `cargo doc -p nickel-lang-parser --document-private-items`.
 //!
 //! From the source to the AST:
 //!

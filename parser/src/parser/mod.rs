@@ -61,9 +61,8 @@
 //!
 //! # Error recovery
 //!
-//! The parser never gives up on a term: it reports errors and produces an AST in which the parts
-//! that couldn't be parsed are [crate::ast::Node::ParseError] nodes. The language server relies
-//! on this to analyze incomplete programs.
+//! What users of the parser can rely on is described in the documentation of the [crate]. This
+//! section is about how it works.
 //!
 //! An error propagates up to the nearest *recovery point*: a term (`Parser::term`), a
 //! parenthesized term, a record field, a match branch or a row of an enum type. The recovery point
@@ -81,15 +80,15 @@
 //! such as the `in` of a let-binding), so that skipping stops at a terminator of an enclosing
 //! construct, but skips stray ones.
 //!
-//! Only the first error at a given position is reported: when a token is unexpected, all the
-//! constructs that end there tend to complain. After a lexical error, the lexer stops, and no
-//! further error is reported.
+//! Only the first syntax error at a given position is reported, because when a token is unexpected,
+//! all the constructs that end there tend to complain. This also silences the errors after a
+//! lexical error, which are all at the same position.
 //!
 //! # Nesting
 //!
-//! The parser recurses on nested constructs, but has no nesting limit: it allocates more stack when
-//! needed (see `Parser::with_recursion`). A rule that adds a new way to recurse must take part in
-//! this, and be added to `parser/tests/nesting.rs`.
+//! The parser recurses on nested constructs, and allocates more stack when needed (see
+//! `Parser::with_recursion`). A rule that adds a new way to recurse must take part in this, and be
+//! added to `parser/tests/nesting.rs`.
 //!
 //! # Positions
 //!
