@@ -107,27 +107,6 @@ where
     }
 }
 
-/// Parses a Nickel term (the content of a Nickel file).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TermParser;
-
-/// Parses a REPL input: a term or a top-level let-binding without `in`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ExtendedTermParser;
-
-/// Parses a type, fixing its type variables (see `FixTypeVars` in the `uniterm` module).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FixedTypeParser;
-
-/// Parses a field path without interpolation, such as `foo.bar."baz qux"`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct StaticFieldPathParser;
-
-/// Parses a field assignment given on the command line, such as `foo.bar=1 + 1`. Returns the
-/// path, the value and the span of the value.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CliFieldAssignmentParser;
-
 /// An entry point of the grammar, which produces a `T`. Implementing this trait provides the
 /// implementation of [ErrorTolerantParser].
 trait EntryPoint<'ast, T> {
@@ -148,6 +127,10 @@ impl<'ast, T, P: EntryPoint<'ast, T>> ErrorTolerantParser<'ast, T> for P {
     }
 }
 
+/// Parses a Nickel term (the content of a Nickel file).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TermParser;
+
 impl TermParser {
     pub fn new() -> Self {
         TermParser
@@ -166,6 +149,10 @@ impl<'ast> EntryPoint<'ast, Ast<'ast>> for TermParser {
     }
 }
 
+/// Parses a REPL input: a term or a top-level let-binding without `in`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExtendedTermParser;
+
 impl ExtendedTermParser {
     pub fn new() -> Self {
         ExtendedTermParser
@@ -179,6 +166,10 @@ impl<'ast> EntryPoint<'ast, ExtendedTerm<Ast<'ast>>> for ExtendedTermParser {
         Ok(term)
     }
 }
+
+/// Parses a type, fixing its type variables (see `FixTypeVars` in the `uniterm` module).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FixedTypeParser;
 
 impl FixedTypeParser {
     pub fn new() -> Self {
@@ -194,6 +185,10 @@ impl<'ast> EntryPoint<'ast, Type<'ast>> for FixedTypeParser {
     }
 }
 
+/// Parses a field path without interpolation, such as `foo.bar."baz qux"`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StaticFieldPathParser;
+
 impl StaticFieldPathParser {
     pub fn new() -> Self {
         StaticFieldPathParser
@@ -207,6 +202,11 @@ impl<'ast> EntryPoint<'ast, Vec<LocIdent>> for StaticFieldPathParser {
         Ok(path)
     }
 }
+
+/// Parses a field assignment given on the command line, such as `foo.bar=1 + 1`. Returns the
+/// path, the value and the span of the value.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CliFieldAssignmentParser;
 
 impl CliFieldAssignmentParser {
     pub fn new() -> Self {
