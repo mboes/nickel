@@ -2,12 +2,12 @@
 //!
 //! Sources:
 //!
-//! - every `.ncl` file of the repository (stdlib, examples, benchmarks, integration and snapshot
+//! - Every `.ncl` file of the repository (stdlib, examples, benchmarks, integration and snapshot
 //!   tests, LSP fixtures, ...). LSP fixtures bundling several files and LSP requests (`### /path`
-//!   headers) are split into their constituent files;
-//! - the Nickel code blocks of the user manual (`doc/manual/*.md`), following the conventions of
-//!   `core/tests/manual`: REPL inputs are parsed with the `ExtendedTerm` entry point;
-//! - inputs for the secondary entry points (`FixedType`, `StaticFieldPath`, `CliFieldAssignment`),
+//!   headers) are split into their constituent files.
+//! - The Nickel code blocks of the user manual (`doc/manual/*.md`), following the conventions of
+//!   `core/tests/manual`: REPL inputs are parsed with the `ExtendedTerm` entry point.
+//! - Inputs for the secondary entry points (`FixedType`, `StaticFieldPath`, `CliFieldAssignment`),
 //!   mined from the ASTs of the corpus: see [mine].
 
 use std::{
@@ -272,8 +272,8 @@ fn repl_inputs(content: &str) -> Vec<String> {
 /// Mine inputs for the secondary entry points from the (successfully parsed) AST of a
 /// [Entry::Term] case:
 ///
-/// - the source of every type and contract annotation becomes a [Entry::FixedType] case;
-/// - the source of every static field path becomes a [Entry::StaticFieldPath] case;
+/// - The source of every type and contract annotation becomes a [Entry::FixedType] case.
+/// - The source of every static field path becomes a [Entry::StaticFieldPath] case.
 /// - `<static field path>=<value>`, for every field definition with a static path and a value,
 ///   becomes a [Entry::CliFieldAssignment] case.
 ///

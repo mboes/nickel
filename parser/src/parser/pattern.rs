@@ -38,8 +38,8 @@
 //! pattern can be directly followed by another one, except as function arguments, where neither
 //! variants nor or-patterns can appear without parentheses. Hence:
 //!
-//! - `'Foo or 'Bar` is an or-pattern with two branches;
-//! - `'Foo or` is the variant `'Foo` applied to `or`;
+//! - `'Foo or 'Bar` is an or-pattern with two branches.
+//! - `'Foo or` is the variant `'Foo` applied to `or`.
 //! - `'Foo or or` is an or-pattern, whose second branch is the variable `or`.
 //!
 //! After anything other than a bare enum tag, `or` can only be a separator.

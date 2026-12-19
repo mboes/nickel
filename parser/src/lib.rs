@@ -7,8 +7,8 @@
 //! allocate the AST in an [ast::AstAlloc], and are used through one of the following traits:
 //!
 //! - [ErrorTolerantParser], to get either an AST *or* errors (`parse_strict`), or an AST *and* the
-//!   errors that the parser recovered from (`parse_tolerant`);
-//! - [FullyErrorTolerantParser], to always get an AST, whatever the input.
+//!   errors that the parser recovered from (`parse_tolerant`)
+//! - [FullyErrorTolerantParser], to always get an AST, whatever the input
 //!
 //! ```
 //! use nickel_lang_parser::{
@@ -29,8 +29,9 @@
 //!
 //! - [files]: the source files
 //! - [lexer]: from source code to tokens
-//! - `uniterm`: the syntax shared by terms and types, which the parser converts to either of them
-//! - `parser`: from tokens to an AST
+//! - `uniterm` (private): the syntax shared by terms and types, which the parser converts to either
+//!   of them
+//! - `parser` (private): from tokens to an AST
 //! - [utils]: helpers for the parser, mostly to build ASTs
 //! - [error]: lexing and parsing errors
 //!
@@ -43,8 +44,8 @@
 //!
 //! The rest isn't specific to parsing, but shared with the other crates:
 //!
-//! - [environment]: scoped variable environments;
-//! - [metrics]: macros to record metrics, if the `metrics` feature is enabled.
+//! - [environment]: scoped variable environments
+//! - [metrics]: macros to record metrics, if the `metrics` feature is enabled
 
 pub mod ast;
 pub mod combine;

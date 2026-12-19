@@ -2,8 +2,8 @@
 //!
 //! Fixtures live in `parser/resources`:
 //!
-//! - `valid/`: inputs that must parse without errors;
-//! - `invalid/`: inputs that must report at least one error;
+//! - `valid/`: inputs that must parse without errors.
+//! - `invalid/`: inputs that must report at least one error.
 //! - `inline/ok/` and `inline/err/`: the same, but generated from comments in the parser's source
 //!   code (see [inline_tests_are_up_to_date]). Don't edit them by hand.
 //!

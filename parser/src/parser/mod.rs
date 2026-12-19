@@ -51,9 +51,9 @@
 //!   `T!` macro (`T![let]`, `T![=>]`, `T!['{']`).
 //! - **Testing tokens.** There are three ways of looking at the next tokens:
 //!   - `at(set)` asks whether the grammar accepts the current token here. The tested tokens are
-//!     listed as expected if it turns out that nothing accepts the current token;
+//!     listed as expected if it turns out that nothing accepts the current token.
 //!   - `nth_at(n, set)` is pure lookahead: it helps to choose between alternatives, or tests for
-//!     something that shouldn't be suggested to the user;
+//!     something that shouldn't be suggested to the user.
 //!   - `match self.peek()` dispatches between the alternatives of a rule.
 //! - **Consuming tokens.** `bump(set)` consumes a token known to be there: a rule that starts with
 //!   `bump` must only be called at one of these tokens. `expect(kind)` fails if the token is

@@ -2,8 +2,8 @@
 //!
 //! For every node carrying an original position (`TermPos::Original`), both for terms and types:
 //!
-//! 1. the span is well-formed: `start <= end`, within the source, on UTF-8 boundaries;
-//! 2. the span is included in the span of the closest ancestor (of the same kind: term or type)
+//! 1. The span is well-formed: `start <= end`, within the source, on UTF-8 boundaries.
+//! 2. The span is included in the span of the closest ancestor (of the same kind: term or type)
 //!    that has an original position.
 //!
 //! Nodes without positions (typically generated during desugaring) are transparent: their
