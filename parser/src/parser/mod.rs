@@ -18,7 +18,7 @@
 //! The engine:
 //!
 //! - this module: parser state, functions to look ahead and consume tokens
-//! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
+//! - [combinator]: delimiters, optional parts, positions and conversions of uniterms
 //! - [list]: comma-separated lists, with a table of those that may be empty
 //! - [recovery]: error reporting and recovery
 //! - [expected]: the description of expected tokens in error messages
