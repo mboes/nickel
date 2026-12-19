@@ -1,4 +1,5 @@
-//! Comma-separated lists.
+//! Comma-separated lists that may be empty. The bindings of a `let`, which can't, are parsed by
+//! `Parser::let_bindings`.
 
 use std::convert::Infallible;
 
@@ -7,17 +8,17 @@ use super::{
     tokens::{T, TokenKind, TokenSet},
 };
 
-/// A comma-separated list of the grammar, which may have a trailing comma (see
-/// [Parser::parse_list]).
+/// A kind of list: which tokens end it, and how to handle errors inside it. To parse a list, pass
+/// one of the constants below to [Parser::parse_list] or [Parser::parse_list_with_tail].
 #[derive(Clone, Copy)]
 pub(super) struct List {
-    /// The tokens that end the list, which aren't consumed: the closing delimiter, and what may
-    /// follow the last item.
+    /// The tokens that may follow the list: the closing delimiter, and `;` if the list can be
+    /// followed by a row variable, as in `{ a : Number; r }`.
     ends: TokenSet,
-    /// Whether the items are recovery points. In such a list, a broken item is reported and
-    /// dropped (unless the item handles the error itself), and a missing comma is reported and
-    /// skipped (see [Parser::list_separator]). Otherwise, errors propagate to the enclosing
-    /// recovery point, and a missing comma ends the list.
+    /// Whether parsing the list continues after an error. If so, a broken item is reported and
+    /// dropped, and an unexpected token after an item is reported and skipped, up to the next
+    /// comma. Otherwise, a broken item makes the whole list fail, and an unexpected token ends the
+    /// list.
     recovers: bool,
 }
 
@@ -28,23 +29,25 @@ impl List {
     pub(super) const ENUM_ROWS: List = List::recovering(&[T!["|]"], T![;]]);
     pub(super) const RECORD_FIELDS: List = List::recovering(&[T!['}'], T![;]]);
     pub(super) const INCLUDES: List = List::strict(&[T![']']]);
-    // A broken pattern breaks the construct that contains it.
     pub(super) const RECORD_PATTERN_FIELDS: List = List::strict(&[T!['}']]);
     pub(super) const ARRAY_PATTERN_ELEMENTS: List = List::strict(&[T![']']]);
 
-    /// A list whose items are recovery points.
+    /// A list that continues after an error.
     const fn recovering(ends: &[TokenKind]) -> List {
         List { ends: TokenSet::new(ends), recovers: true }
     }
 
-    /// A list that is broken by a broken item.
+    /// A list that fails if one of its items does.
     const fn strict(ends: &[TokenKind]) -> List {
         List { ends: TokenSet::new(ends), recovers: false }
     }
 }
 
 impl Parser<'_, '_, '_> {
-    /// Parse `item,*`, up to one of the tokens that end `list`, which isn't consumed (see [List]).
+    /// Parse `item,*`, with an optional trailing comma, and return the items.
+    ///
+    /// The token after the list isn't consumed. After an error, it may not be one that can end the
+    /// list: the caller must check it, which [Self::delimited] does.
     pub(super) fn parse_list<T>(
         &mut self,
         list: List,
@@ -54,9 +57,12 @@ impl Parser<'_, '_, '_> {
         Ok(items)
     }
 
-    /// Parse `(item ",")* (item | tail)?` (see [List]): a list that may end with a special element,
-    /// such as the `..` of a record pattern. Where an item may start, `tail` parses the tail if
-    /// it's there, or returns `None`.
+    /// Parse `(item ",")* (item | tail)?`, and return the items and the tail. This is
+    /// [Self::parse_list] for lists that may end with a special element, such as the `..` of a
+    /// record pattern. No comma is allowed after the tail.
+    ///
+    /// `tail` is called wherever an item may start. It must return `None`, without consuming
+    /// anything, if the tail isn't there.
     pub(super) fn parse_list_with_tail<T, U>(
         &mut self,
         list: List,
@@ -93,9 +99,9 @@ impl Parser<'_, '_, '_> {
     // test_err recover_list_separator
     // [1, 2 ; 3, 4]
 
-    /// After an item of a list, consume the comma and return `true` if the list continues. Return
-    /// `false` at one of the tokens `ends` that end the list. On any other token, report an error
-    /// and skip to the next comma (or the end of the list).
+    /// Consume the comma after an item, and return whether there was one. If the current token is
+    /// neither a comma nor in `ends`, report it and skip to the next comma. If the enclosing
+    /// construct ends before that, stop there and return `false` (see [Self::synchronize]).
     fn list_separator(&mut self, ends: TokenSet) -> bool {
         if self.eat(T![,]) {
             return true;

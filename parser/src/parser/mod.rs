@@ -18,7 +18,7 @@
 //!
 //! - this module: the state of the parser, and the functions to look ahead and consume tokens
 //! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
-//! - [list]: comma-separated lists, with the table of all the lists of the grammar
+//! - [list]: comma-separated lists, with a table of those that may be empty
 //! - [recovery]: error reporting and recovery
 //! - [expected]: the description of expected tokens in error messages
 //! - [token_source]: lookahead over the lexer
