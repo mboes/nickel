@@ -88,6 +88,8 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// dict_type = "{" "_" ":" typ "}"
     ///           | "{" "_" "|" fixed_type "}"
     /// ```
+    ///
+    /// Must only be called if [Self::at_dict_type] returns `true`.
     pub(super) fn dict_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.delimited(T!['{'], T!['}'], |p| {
             p.bump(T![_]);
