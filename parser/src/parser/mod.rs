@@ -2,22 +2,23 @@
 //!
 //! # Structure
 //!
-//! The rules of the grammar:
+//! Grammar productions are given as comments attached to functions that implement the production.
+//! The productions are split across multiple files:
 //!
-//! - [term]: the syntax of terms
+//! - [entry_points]: the public parsers, for a term, a type, etc
+//! - [terminal]: identifiers, numbers and booleans
+//! - [string]: strings and enum tags
 //! - [operator]: infix operators, with their precedence and associativity
-//! - [typ]: the syntax of types
 //! - [record]: record literals (terms and types) and field paths
 //! - [annot]: type, contract and metadata annotations
 //! - [pattern]: the syntax of patterns
-//! - [string]: strings and enum tags
-//! - [terminal]: identifiers, numbers and booleans
-//! - [entry_points]: the public parsers, for a term, a type, etc
+//! - [term]: the syntax of terms
+//! - [typ]: the syntax of types
 //!
 //! The engine:
 //!
-//! - this module: the state of the parser, and the functions to look ahead and consume tokens
-//! - [combinator]: delimiters, optional parts, positions and conversions of uniterms
+//! - this module: parser state, functions to look ahead and consume tokens
+//! - [combinators]: delimiters, optional parts, positions and conversions of uniterms
 //! - [list]: comma-separated lists, with a table of those that may be empty
 //! - [recovery]: error reporting and recovery
 //! - [expected]: the description of expected tokens in error messages
@@ -40,10 +41,7 @@
 //! | `a b`, `a \| b`  | `a` followed by `b`, `a` or `b`                                         |
 //! | `a?`, `a*`, `a+` | `a` zero or one time, any number of times, at least once                |
 //! | `a{n}`           | `a` exactly `n` times                                                   |
-//! | `a,*`, `a,+`     | a comma-separated list of `a`                                           |
-//!
-//! What this notation can't express, such as restrictions that depend on the context, is described
-//! in prose.
+//! | `a,*`, `a,+`     | a comma-separated list of `a`, trailing comma allowed                   |
 //!
 //! # Conventions
 //!
@@ -61,9 +59,6 @@
 //!   missing, and `eat(kind)` consumes it only if it's there.
 //!
 //! # Error recovery
-//!
-//! What users of the parser can rely on is described in the documentation of the [crate]. This
-//! section is about how it works.
 //!
 //! An error propagates up to the nearest *recovery point*: a term (`Parser::term`), a
 //! parenthesized term, a record field, a match branch or a row of an enum type. The recovery point
@@ -130,9 +125,7 @@ use token_source::{Lexeme, Lexer, TokenSource};
 /// with `?`, up to a recovery point (see [Parser::recovering]).
 type ParseResult<T> = Result<T, ParseError>;
 
-/// The state of the parser: the remaining tokens, the errors reported so far, and what's needed to
-/// recover from errors. Rules are methods that consume the tokens of a construct, and return its
-/// AST, allocated in `alloc`.
+/// Parser state.
 struct Parser<'input, 'ast, 'a> {
     alloc: &'ast AstAlloc,
     file_id: FileId,
@@ -154,8 +147,7 @@ struct Parser<'input, 'ast, 'a> {
 }
 
 impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
-    /// Create a parser at the start of the tokens of `lexer`. Positions refer to the file
-    /// `file_id`.
+    /// Create a parser at the start of `lexer`'s tokens. Positions refer to `file_id`.
     fn new(alloc: &'ast AstAlloc, file_id: FileId, lexer: &'a mut Lexer<'a, 'input>) -> Self {
         Parser {
             alloc,
@@ -169,12 +161,10 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         }
     }
 
-    // ---------------------------------------------------------------------------------------
     // Lookahead
-    // ---------------------------------------------------------------------------------------
 
-    /// Whether the grammar accepts the current token here, as one of the given kinds. Records
-    /// them as expected at the current position, for error messages: use [Self::nth_at] to look
+    /// Whether the grammar accepts the current token here, as one of the given kinds. For error
+    /// messages, records the kinds as expected at the current position. Use [Self::nth_at] to look
     /// ahead without recording anything.
     fn at(&mut self, set: impl Into<TokenSet>) -> bool {
         let set = set.into();
@@ -182,8 +172,8 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.nth_at(0, set)
     }
 
-    /// Whether the `n`-th next token (`0` is the current token) is of one of the given kinds.
-    /// Contrary to [Self::at], this doesn't record them as expected.
+    /// Whether the `n`-th next token is of one of the given kinds. Contrary to [Self::at], this
+    /// doesn't record them as expected.
     fn nth_at(&mut self, n: usize, set: impl Into<TokenSet>) -> bool {
         set.into().contains(self.tokens.nth(n))
     }
@@ -198,9 +188,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.expected = self.expected.union(set.into());
     }
 
-    // ---------------------------------------------------------------------------------------
     // Consuming tokens
-    // ---------------------------------------------------------------------------------------
 
     /// Consume the current token, which is known to be of one of the given kinds, and return it.
     /// Use [Self::expect] instead if the token may be of another kind.
@@ -234,8 +222,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         unreachable!("rule called on an unexpected token: {:?}", self.peek())
     }
 
-    /// Consume the current token if it is of the given kind, and do nothing if it isn't. Returns
-    /// `true` if the token was consumed.
+    /// Consume the current token and return `true` if it is of the given kind.
     ///
     /// Use this for optional tokens, and [Self::expect] for mandatory ones. As with [Self::at],
     /// error messages list `kind` as expected if nothing else accepts the current token.
@@ -274,9 +261,7 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         }
     }
 
-    // ---------------------------------------------------------------------------------------
     // Offsets
-    // ---------------------------------------------------------------------------------------
 
     /// The start offset of the current token. At the end of the input, the end of the last
     /// consumed token.

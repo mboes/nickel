@@ -6,13 +6,7 @@
 //! right operand of each operator is parsed by a recursive call, whose `min_prec` is the precedence
 //! of the operator.
 //!
-//! In Pratt's terms, the precedence of an operator is its *left binding power*, and `min_prec` is
-//! the *right binding power* that is passed to the recursive call. Pratt makes an operator
-//! right-associative by lowering its right binding power. We have an explicit associativity
-//! instead, which decides between operators of the same precedence.
-//!
 //! [^pratt]: Vaughan R. Pratt, *Top Down Operator Precedence*, POPL 1973.
-//!
 //! [^norvell]: Theodore S. Norvell, *Parsing Expressions by Recursive Descent*, 1999.
 
 use super::token::{T, TokenKind, TokenSet};
@@ -25,9 +19,8 @@ use crate::{
     utils::{EtaExpand, ExtendedInfixOp, InfixOp},
 };
 
-/// Precedence levels, from the loosest to the tightest: an operator with a greater precedence binds
-/// tighter. `Not` and `Neg` are the levels of the prefix operators `!` and `-`. `Any` is lower than
-/// the precedence of all the operators: as a minimum precedence, it accepts any of them.
+/// Precedence levels of operators, from the loosest to the tightest. `Any` binds looser than all
+/// the operators.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[rustfmt::skip]
 pub(super) enum Prec { Any, Arrow, Or, And, Eq, Compare, Merge, Not, Add, Mul, Concat, Neg }
@@ -44,7 +37,7 @@ pub(super) enum Assoc {
 pub(super) enum Infix {
     /// An operator on terms.
     Term(BinOp),
-    /// `e1 -> e2`, a function type.
+    /// The function type `e1 -> e2`.
     Arrow,
 }
 

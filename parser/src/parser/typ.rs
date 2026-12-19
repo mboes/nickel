@@ -37,7 +37,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
         let start = self.start();
         let typ = self.typ()?;
 
-        // On error, we report the error and keep the type as it is.
+        // On error, we report the error and keep the type as is.
         Ok(typ
             .clone()
             .fix_type_vars(self.alloc, self.span_from(start))
@@ -84,6 +84,12 @@ impl<'ast> Parser<'_, 'ast, '_> {
         Ok(TypeF::Array(self.alloc.alloc(elt)))
     }
 
+    /// Whether the input starts with a dictionary type, `{ _ : ...` or `{ _ | ...`, rather than
+    /// with a record.
+    pub(super) fn at_dict_type(&mut self) -> bool {
+        self.nth_at(0, T!['{']) && self.nth_at(1, T![_]) && self.nth_at(2, [T![:], T![|]])
+    }
+
     /// ```text
     /// dict_type = "{" "_" ":" typ "}"
     ///           | "{" "_" "|" fixed_type "}"
@@ -115,12 +121,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 flavour,
             })
         })
-    }
-
-    /// Whether the input starts with a dictionary type, `{ _ : ...` or `{ _ | ...`, rather than
-    /// with a record.
-    pub(super) fn at_dict_type(&mut self) -> bool {
-        self.nth_at(0, T!['{']) && self.nth_at(1, T![_]) && self.nth_at(2, [T![:], T![|]])
     }
 
     // test_err recover_enum_type

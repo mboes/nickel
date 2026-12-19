@@ -26,7 +26,7 @@ pub(super) type Lexer<'a, 'input> =
 /// the input: it's a token of kind [TokenKind::LexError], which can't be consumed.
 pub(super) struct TokenSource<'input, 'a> {
     lexer: &'a mut Lexer<'a, 'input>,
-    /// Set once the lexer has returned `None` or an error: we don't pull more tokens after that.
+    /// Set once the lexer has returned `None` or an error. We don't pull more tokens after that.
     lexer_done: bool,
     /// Tokens that have been peeked but not consumed yet.
     lookahead: VecDeque<Lexeme<'input>>,

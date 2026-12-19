@@ -39,8 +39,7 @@
 //!
 //! # Modules
 //!
-//! The grammar and the internals of the parser are documented in private modules. To read their
-//! documentation, use `cargo doc -p nickel-lang-parser --document-private-items`.
+//! The grammar and the internals of the parser are documented in private modules.
 //!
 //! From the source to the AST:
 //!
