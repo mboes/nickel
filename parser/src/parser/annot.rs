@@ -39,11 +39,15 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<Annotation<'ast>> {
         let mut annotation = Annotation::default();
 
-        if self.eat(T![:]) {
-            annotation.typ = Some(typ(self)?);
-        } else {
-            self.expect(T![|])?;
-            annotation.contracts = self.alloc.alloc_singleton(typ(self)?);
+        match self.peek() {
+            T![:] => {
+                self.bump(T![:]);
+                annotation.typ = Some(typ(self)?);
+            }
+            _ => {
+                self.bump(T![|]);
+                annotation.contracts = self.alloc.alloc_singleton(typ(self)?);
+            }
         }
 
         Ok(annotation)

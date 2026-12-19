@@ -90,17 +90,21 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     pub(super) fn dict_type(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.delimited(T!['{'], T!['}'], |p| {
-            p.expect(T![_])?;
+            p.bump(T![_]);
 
-            let (type_fields, flavour) = if p.eat(T![:]) {
-                (p.typ()?, DictTypeFlavour::Type)
-            } else {
-                p.expect(T![|])?;
+            let (type_fields, flavour) = match p.peek() {
+                T![:] => {
+                    p.bump(T![:]);
+                    (p.typ()?, DictTypeFlavour::Type)
+                }
                 // Dictionary contracts aren't really types, but we treat them as types at least
                 // syntactically. We use a fixed type, to prevent dictionary contracts from
                 // capturing type variables that could be in scope: for example, we want
                 // `forall a. {_ | a}` to fail (see https://github.com/tweag/nickel/issues/1228).
-                (p.fixed_type()?, DictTypeFlavour::Contract)
+                _ => {
+                    p.bump(T![|]);
+                    (p.fixed_type()?, DictTypeFlavour::Contract)
+                }
             };
 
             Ok(TypeF::Dict {

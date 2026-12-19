@@ -107,7 +107,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// `alias = ident "@"`
     fn alias(&mut self) -> ParseResult<LocIdent> {
         let alias = self.ident()?;
-        self.expect(T![@])?;
+        self.bump(T![@]);
         Ok(alias)
     }
 
