@@ -48,7 +48,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
                 self.bump(T![|]);
                 annotation.contracts = self.alloc.alloc_singleton(typ(self)?);
             }
-            _ => unreachable!("not an annotation"),
+            _ => self.unreachable_token(),
         }
 
         Ok(annotation)

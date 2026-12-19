@@ -105,7 +105,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
                     p.bump(T![|]);
                     (p.fixed_type()?, DictTypeFlavour::Contract)
                 }
-                _ => unreachable!("not a dictionary type"),
+                _ => p.unreachable_token(),
             };
 
             Ok(TypeF::Dict {

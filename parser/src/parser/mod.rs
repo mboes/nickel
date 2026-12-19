@@ -227,6 +227,13 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.tokens.bump()
     }
 
+    /// Panic because the current token is one that the caller of a rule should have ruled out. Use
+    /// this for the last arm of a `match self.peek()` whose other arms cover all the valid tokens.
+    #[track_caller]
+    fn unreachable_token(&mut self) -> ! {
+        unreachable!("rule called on an unexpected token: {:?}", self.peek())
+    }
+
     /// Consume the current token if it is of the given kind, and do nothing if it isn't. Returns
     /// `true` if the token was consumed.
     ///
