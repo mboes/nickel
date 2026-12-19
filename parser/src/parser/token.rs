@@ -304,6 +304,15 @@ pub(super) const TERM_START: TokenSet = ATOM_START.union(TokenSet::new(&[
 /// Tokens that start an annotation.
 pub(super) const ANNOT_START: TokenSet = TokenSet::new(&[T![|], T![:]]);
 
+/// Keywords that follow `|` in the metadata that only fields can have.
+pub(super) const FIELD_METADATA: TokenSet = TokenSet::new(&[
+    T![default],
+    T![force],
+    T![priority],
+    T![optional],
+    T![not_exported],
+]);
+
 /// Tokens that start a constant pattern.
 pub(super) const CONSTANT_PATTERN_START: TokenSet = BOOLEAN.union(TokenSet::new(&[
     T![null],

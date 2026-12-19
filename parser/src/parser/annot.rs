@@ -2,7 +2,7 @@
 
 use super::{
     ParseResult, Parser,
-    token::{ANNOT_START, T, TokenKind},
+    token::{ANNOT_START, FIELD_METADATA, T, TokenKind, TokenSet},
 };
 
 use crate::{
@@ -61,7 +61,7 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn let_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<LetMetadata<'ast>> {
         let mut metadata = LetMetadata::default();
 
-        if self.eat_metadata(T![doc]) {
+        if self.eat_metadata(T![doc]).is_some() {
             let doc = self.static_string()?;
             metadata.doc = Some(self.alloc.alloc_str(&doc));
         } else {
@@ -82,34 +82,34 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn field_annot_atom(&mut self, typ: TypeRule<'ast, Self>) -> ParseResult<FieldMetadata<'ast>> {
         let mut metadata = FieldMetadata::default();
 
-        if self.eat_metadata(T![default]) {
-            metadata.priority = MergePriority::Bottom;
-        } else if self.eat_metadata(T![force]) {
-            metadata.priority = MergePriority::Top;
-        } else if self.eat_metadata(T![priority]) {
-            metadata.priority = MergePriority::Numeral(self.signed_number()?);
-        } else if self.eat_metadata(T![optional]) {
-            metadata.opt = true;
-        } else if self.eat_metadata(T![not_exported]) {
-            metadata.not_exported = true;
-        } else {
-            metadata = self.let_annot_atom(typ)?.into();
+        match self.eat_metadata(FIELD_METADATA) {
+            Some(T![default]) => metadata.priority = MergePriority::Bottom,
+            Some(T![force]) => metadata.priority = MergePriority::Top,
+            Some(T![priority]) => {
+                metadata.priority = MergePriority::Numeral(self.signed_number()?);
+            }
+            Some(T![optional]) => metadata.opt = true,
+            Some(T![not_exported]) => metadata.not_exported = true,
+            Some(_) => self.unreachable_token(),
+            None => metadata = self.let_annot_atom(typ)?.into(),
         }
 
         Ok(metadata)
     }
 
-    /// Consume `"|" keyword` if it's what comes next, and do nothing if it isn't. Returns `true` if
-    /// the tokens were consumed.
+    /// Consume `"|" keyword` if it's what comes next, where `keyword` is one of `keywords`, and
+    /// return the keyword. Otherwise, do nothing and return `None`.
     ///
-    /// Error messages only list `|` as expected, not `keyword`.
-    fn eat_metadata(&mut self, keyword: TokenKind) -> bool {
-        let found = self.at(T![|]) && self.nth_at(1, keyword);
-        if found {
-            self.bump(T![|]);
-            self.bump(keyword);
+    /// Error messages only list `|` as expected, not the keywords.
+    fn eat_metadata(&mut self, keywords: impl Into<TokenSet>) -> Option<TokenKind> {
+        if !self.at(T![|]) || !self.nth_at(1, keywords) {
+            return None;
         }
-        found
+
+        self.bump(T![|]);
+        let keyword = self.peek();
+        self.bump(keyword);
+        Some(keyword)
     }
 
     /// Parse any number of annotations with `atom`, and combine them.
