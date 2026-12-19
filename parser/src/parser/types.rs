@@ -51,11 +51,9 @@ impl<'ast> Parser<'_, 'ast, '_> {
     pub(super) fn forall(&mut self) -> ParseResult<TypeUnr<'ast>> {
         self.bump(T![forall]);
         let mut vars = vec![self.ident()?];
-
         while !self.eat(T![.]) {
             vars.push(self.ident()?);
         }
-
         let body = self.with_recursion(Self::typ)?;
         Ok(mk_forall(self.alloc, vars, body))
     }

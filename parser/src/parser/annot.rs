@@ -100,11 +100,9 @@ impl<'ast> Parser<'_, 'ast, '_> {
         mut atom: impl FnMut(&mut Self) -> ParseResult<M>,
     ) -> ParseResult<M> {
         let mut result = M::default();
-
         while self.at(ANNOT_START) {
             result = M::combine(self.alloc, result, atom(self)?);
         }
-
         Ok(result)
     }
 }

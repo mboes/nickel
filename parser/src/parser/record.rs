@@ -68,7 +68,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     fn record_tail(&mut self) -> ParseResult<RecordRows<'ast>> {
         self.bump(T![;]);
-
         if self.eat(T![Dyn]) {
             Ok(RecordRows(RecordRowsF::TailDyn))
         } else {
@@ -110,7 +109,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
     /// ```
     fn field_decl(&mut self) -> ParseResult<FieldDecl<'ast>> {
         self.reject_incomplete_dict_type()?;
-
         if self.at_include_decl() {
             self.include_decl()
         } else {
@@ -130,7 +128,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
             self.expecting([T![:], T![|]]);
             return Err(self.unexpected());
         }
-
         Ok(())
     }
 

@@ -76,11 +76,9 @@ impl Parser<'_, '_, '_> {
     /// `signed_number = "-"? number_literal`
     pub(super) fn signed_number(&mut self) -> ParseResult<Number> {
         let negative = self.eat(T![-]);
-
         if !self.at(TokenKind::NumLiteral) {
             return Err(self.unexpected());
         }
-
         let value = self.number_literal();
         Ok(if negative { -value } else { value })
     }

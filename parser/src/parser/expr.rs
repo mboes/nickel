@@ -133,11 +133,9 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn let_bindings(&mut self) -> ParseResult<(bool, Vec<LetBinding<'ast>>)> {
         let rec = self.eat(T![rec]);
         let mut bindings = vec![self.let_binding()?];
-
         while self.eat(T![,]) && !self.at(T![in]) {
             bindings.push(self.let_binding()?);
         }
-
         Ok((rec, bindings))
     }
 
@@ -169,11 +167,9 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn fun(&mut self) -> ParseResult<Node<'ast>> {
         self.bump(T![fun]);
         let mut args = vec![self.pattern_fun()?];
-
         while !self.eat(T![=>]) {
             args.push(self.pattern_fun()?);
         }
-
         let body = self.term();
         Ok(self.alloc.fun(args, body))
     }

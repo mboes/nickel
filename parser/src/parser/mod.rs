@@ -231,11 +231,9 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     /// the kind is recorded as expected (see [Self::at]).
     fn eat(&mut self, kind: TokenKind) -> bool {
         let found = self.at(kind);
-
         if found {
             self.bump(kind);
         }
-
         found
     }
 
@@ -244,12 +242,10 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
     /// expected.
     fn eat_pair(&mut self, first: TokenKind, second: TokenKind) -> bool {
         let found = self.at(first) && self.nth_at(1, second);
-
         if found {
             self.bump(first);
             self.bump(second);
         }
-
         found
     }
 

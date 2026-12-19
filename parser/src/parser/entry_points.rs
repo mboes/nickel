@@ -159,11 +159,9 @@ impl<'ast> EntryPoint<'ast, Ast<'ast>> for TermParser {
     /// ignored.
     fn parse(p: &mut Parser<'_, 'ast, '_>) -> ParseResult<Ast<'ast>> {
         let term = p.term();
-
         if !p.at(TokenKind::Eof) {
             p.report_unexpected();
         }
-
         Ok(term)
     }
 }

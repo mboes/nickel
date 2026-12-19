@@ -211,12 +211,10 @@ impl TokenSet {
     pub(super) const fn new(kinds: &[TokenKind]) -> TokenSet {
         let mut bits = 0u128;
         let mut idx = 0;
-
         while idx < kinds.len() {
             bits |= 1 << (kinds[idx] as u8);
             idx += 1;
         }
-
         TokenSet(bits)
     }
 

@@ -127,7 +127,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn or_pattern(&mut self) -> ParseResult<PatternData<'ast>> {
         let start = self.start();
         let first = self.or_branch()?;
-
         if self.at(T![or]) {
             self.or_branches(first, start)
         } else {
