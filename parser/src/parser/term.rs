@@ -17,6 +17,7 @@ use super::{
 use crate::{
     ExtendedTerm,
     ast::{Ast, LetBinding, MatchBranch, Node, Number, primop::PrimOp, typ::Type},
+    error::ParseError,
     lexer::Token,
     primop_app,
     typ::TypeF,
@@ -339,7 +340,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
 
     /// ```text
     /// primop_app = "%enum/embed%" ident atom
-    ///            | "%eval_nix%" atom
     ///            | PRIM_OP atom{n}
     /// ```
     ///
@@ -353,8 +353,15 @@ impl<'ast> Parser<'_, 'ast, '_> {
         // unwrap(): tokens of kind `PrimOp` always have a syntax (see `TokenKind::of`).
         let (op, arity) = match primop_syntax(&token).unwrap() {
             PrimOpSyntax::EnumEmbed => (PrimOp::EnumEmbed(self.ident()?), 1),
-            PrimOpSyntax::EvalNix => return self.parse_eval_nix_arg(start),
             PrimOpSyntax::Prefix(op, arity) => (op, arity),
+            PrimOpSyntax::Disabled { feature } => {
+                let error = ParseError::DisabledFeature {
+                    feature: feature.into(),
+                    span: self.span_from(start),
+                };
+                let (_, pos) = self.spanned(Self::atom)?;
+                return Ok(self.semantic_error(error, pos));
+            }
         };
 
         let mut args = Vec::with_capacity(arity);
@@ -363,27 +370,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
         }
 
         Ok(self.alloc.prim_op(op, args).into())
-    }
-
-    /// Parse the argument of `%eval_nix%`, which started at `start`, and return the application.
-    #[cfg(feature = "nix-experimental")]
-    fn parse_eval_nix_arg(&mut self, _start: usize) -> ParseResult<Ast<'ast>> {
-        let arg = self.as_term(Self::atom)?;
-        Ok(self.alloc.prim_op(PrimOp::EvalNix, [arg]).into())
-    }
-
-    /// Parse the argument of `%eval_nix%`, which started at `start`, and report that the operator
-    /// is disabled.
-    #[cfg(not(feature = "nix-experimental"))]
-    fn parse_eval_nix_arg(&mut self, start: usize) -> ParseResult<Ast<'ast>> {
-        use crate::error::ParseError;
-
-        let error = ParseError::DisabledFeature {
-            feature: String::from("nix-experimental"),
-            span: self.span_from(start),
-        };
-        let (_, pos) = self.spanned(Self::atom)?;
-        Ok(self.semantic_error(error, pos))
     }
 
     // test_err recover_match_branch

@@ -13,8 +13,9 @@ pub(super) enum PrimOpSyntax {
     Prefix(PrimOp, usize),
     /// `"%enum/embed%" ident atom`
     EnumEmbed,
-    /// `"%eval_nix%" atom`, only available with the `nix-experimental` feature.
-    EvalNix,
+    /// `"%op%" atom`: an operator that needs a feature of this crate that is disabled.
+    #[cfg_attr(feature = "nix-experimental", allow(dead_code))]
+    Disabled { feature: &'static str },
 }
 
 /// Return the syntax of a primitive operator token, or `None` if the token isn't a primitive
@@ -66,7 +67,12 @@ pub(super) fn primop_syntax(token: &NormalToken<'_>) -> Option<PrimOpSyntax> {
         NormalToken::RecordFreeze => unary(PrimOp::RecordFreeze),
         NormalToken::Trace => unary(PrimOp::Trace),
         NormalToken::LabelPushDiag => unary(PrimOp::LabelPushDiag),
-        NormalToken::EvalNix => Some(PrimOpSyntax::EvalNix),
+        #[cfg(feature = "nix-experimental")]
+        NormalToken::EvalNix => unary(PrimOp::EvalNix),
+        #[cfg(not(feature = "nix-experimental"))]
+        NormalToken::EvalNix => Some(PrimOpSyntax::Disabled {
+            feature: "nix-experimental",
+        }),
         NormalToken::EnumGetArg => unary(PrimOp::EnumGetArg),
         NormalToken::EnumMakeVariant => unary(PrimOp::EnumMakeVariant),
         NormalToken::EnumIsVariant => unary(PrimOp::EnumIsVariant),
