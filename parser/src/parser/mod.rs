@@ -227,8 +227,11 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         self.tokens.bump()
     }
 
-    /// Consume the current token if it is of the given kind, and return whether it was. Otherwise,
-    /// the kind is recorded as expected (see [Self::at]).
+    /// Consume the current token if it is of the given kind, and do nothing if it isn't. Returns
+    /// `true` if the token was consumed.
+    ///
+    /// Use this for optional tokens, and [Self::expect] for mandatory ones. As with [Self::at],
+    /// error messages list `kind` as expected if nothing else accepts the current token.
     fn eat(&mut self, kind: TokenKind) -> bool {
         let found = self.at(kind);
         if found {
@@ -237,9 +240,10 @@ impl<'input, 'ast, 'a> Parser<'input, 'ast, 'a> {
         found
     }
 
-    /// Consume the current token and the next one if they are of the given kinds, as `| doc`, and
-    /// return whether they were. Otherwise, nothing is consumed, and only `first` is recorded as
-    /// expected.
+    /// Consume the next two tokens if they are of the given kinds, such as `| doc`, and do nothing
+    /// if either isn't. Returns `true` if the tokens were consumed.
+    ///
+    /// This is [Self::eat] for two tokens, but error messages only list `first` as expected.
     fn eat_pair(&mut self, first: TokenKind, second: TokenKind) -> bool {
         let found = self.at(first) && self.nth_at(1, second);
         if found {
