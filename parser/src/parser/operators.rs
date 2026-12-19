@@ -9,7 +9,7 @@
 //! In Pratt's terms, the precedence of an operator is its *left binding power*, and `min_prec` is
 //! the *right binding power* that is passed to the recursive call. Pratt makes an operator
 //! right-associative by lowering its right binding power. We have an explicit associativity
-//! instead: see [Infix::continuing].
+//! instead, which decides between operators of the same precedence.
 //!
 //! [^pratt]: Vaughan R. Pratt, *Top Down Operator Precedence*, POPL 1973.
 //!
@@ -34,7 +34,7 @@ pub(super) enum Prec { Any, Arrow, Or, And, Eq, Compare, Merge, Not, Add, Mul, C
 
 /// The associativity of an infix operator.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Assoc {
+pub(super) enum Assoc {
     Left,
     Right,
 }
@@ -107,24 +107,8 @@ pub(super) const CURRIED_OPERATOR: TokenSet = INFIX_OPERATOR
     .union(TokenSet::new(&[T![!], T![.]]));
 
 impl Infix {
-    /// Decide whether an operand parsed with the minimum precedence `min_prec` continues with the
-    /// operator `kind`. If so, return the operator and its precedence. Return `None` if the operand
-    /// ends here.
-    ///
-    /// For example, the right operand of `a + b` is parsed with the minimum precedence [Prec::Add].
-    /// What follows `b` decides where it ends:
-    ///
-    /// - `*` binds tighter than `+`, so the operand continues: `a + (b * c)`.
-    /// - `==` binds looser, so the operand ends: `(a + b) == c`.
-    /// - `+` binds as tight, and is left-associative, so the operand ends: `(a + b) + c`. It would
-    ///   continue with a right-associative operator, as in `a -> (b -> c)`.
-    pub(super) fn continuing(min_prec: Prec, kind: TokenKind) -> Option<(Prec, Infix)> {
-        let (prec, assoc, op) = Self::of(kind)?;
-        (prec > min_prec || (prec == min_prec && assoc == Right)).then_some((prec, op))
-    }
-
     /// Look up an operator in [INFIX_OPERATORS]. Returns `None` if `kind` isn't an infix operator.
-    fn of(kind: TokenKind) -> Option<(Prec, Assoc, Infix)> {
+    pub(super) fn of(kind: TokenKind) -> Option<(Prec, Assoc, Infix)> {
         // Most of the time, there is no operator: avoid searching the table.
         if !INFIX_OPERATOR.contains(kind) {
             return None;

@@ -6,7 +6,7 @@ use std::iter;
 use super::{
     ParseResult, Parser,
     list::List,
-    operators::{CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
+    operators::{Assoc, CURRIED_OPERATOR, INFIX_OPERATOR, Infix, Prec, eta_expand_operator},
     primops::{PrimOpSyntax, primop_syntax},
     tokens::{
         ANNOT_START, ATOM_START, BOOLEAN, BUILTIN_TYPE, ENUM_TAG_START, EXTENDED_IDENT, IDENT,
@@ -256,9 +256,15 @@ impl<'ast> Parser<'_, 'ast, '_> {
         loop {
             self.expecting(INFIX_OPERATOR);
 
-            let Some((prec, op)) = Infix::continuing(min_prec, self.peek()) else {
+            let Some((prec, assoc, op)) = Infix::of(self.peek()) else {
                 return Ok(left);
             };
+
+            // An operator that binds looser belongs to an enclosing expression. At equal
+            // precedence, associativity decides: `(a + b) + c`, but `a -> (b -> c)`.
+            if prec < min_prec || (prec == min_prec && assoc == Assoc::Left) {
+                return Ok(left);
+            }
 
             // The left operand is converted before consuming the operator, so that its position
             // ends before the operator.
