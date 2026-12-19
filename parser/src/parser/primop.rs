@@ -1,12 +1,11 @@
-//! The table of primitive operators, such as `%array/map%`.
+//! The table of primitive operators.
 
 use crate::{
     ast::{RecordOpKind, primop::PrimOp},
     lexer::NormalToken,
 };
 
-/// How a primitive operator is used syntactically: how many arguments it takes in prefix position
-/// (`%op% arg1 .. argn`), and which [PrimOp] it corresponds to.
+/// A description of the syntax of a primop.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum PrimOpSyntax {
     /// `"%op%" atom{n}`: an operator, with its arity `n`.

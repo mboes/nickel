@@ -8,13 +8,11 @@ use super::{
     token::{T, TokenKind, TokenSet},
 };
 
-/// How to parse one of the lists of the grammar, such as the elements of an array or the branches
-/// of a `match`: which tokens end the list, and what to do after an error. There is one constant
-/// for each list, to pass to [Parser::parse_list] or [Parser::parse_list_with_tail].
+/// Spec for how to parse a list of the grammar, such as elements of an array, branches of
+/// a `match`, etc.
 #[derive(Clone, Copy)]
 pub(super) struct ListSpec {
-    /// The tokens that may follow the list: the closing delimiter, and `;` if the list can be
-    /// followed by a row variable, as in `{ a : Number; r }`.
+    /// Which tokens end the list.
     ends: TokenSet,
     /// Whether parsing the list continues after an error. If so, a broken item is reported and
     /// dropped, and an unexpected token after an item is reported and skipped, up to the next
@@ -107,11 +105,9 @@ impl Parser<'_, '_, '_> {
         if self.eat(T![,]) {
             return true;
         }
-
         if self.at(ends) {
             return false;
         }
-
         self.report_unexpected();
         self.synchronize();
         self.eat(T![,])

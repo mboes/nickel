@@ -17,14 +17,7 @@ use crate::{
 
 /// Either an expression or a toplevel let declaration.
 ///
-/// Used exclusively in the REPL to allow the defining of variables without having to specify `in`.
-/// For example:
-///
-/// ```text
-/// nickel>let foo = 1
-/// nickel>foo
-/// 1
-/// ```
+/// Used exclusively in the REPL to allow `let` bindings without a `let` body.
 pub enum ExtendedTerm<T> {
     Term(T),
     ToplevelLet(LocIdent, T),
@@ -61,8 +54,8 @@ pub trait ErrorTolerantParser<'ast, T> {
     }
 }
 
-/// Additional capabilities for parsers that return `Asts`, offering an error-tolerant interface
-/// that is actually infallible.
+/// Additional capabilities for parsers that return `Ast`, offering an error-tolerant interface that
+/// is actually infallible.
 ///
 /// [ErrorTolerantParser::parse_tolerant] is fallible, because some entry points (such as types or
 /// field paths) can't recover from every error. Terms are always recovered from, but in case of

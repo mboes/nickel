@@ -9,9 +9,8 @@ use crate::lexer::{MultiStringToken, NormalToken, StringToken, Token};
 /// `T![<spelling>]`, and the conversion from the lexer's token, which must have the same name.
 macro_rules! token_kinds {
     ($($(#[$attr:meta])* $kind:ident $([$($spelling:tt)+])? $description:literal,)*) => {
-        /// The kind of a token, without its data. The ~120 primitive operator tokens
-        /// (`%array/map%`, ...) all have the kind [TokenKind::PrimOp]: see [primop_syntax] to know
-        /// which operator it is.
+        /// The kind of a token, without its data. The primop tokens all have the kind
+        /// [TokenKind::PrimOp]. See [primop_syntax] to know which operator it is.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
         pub(super) enum TokenKind {
@@ -251,10 +250,6 @@ impl TokenSet {
             .filter(move |kind| self.contains(*kind))
     }
 }
-
-// -------------------------------------------------------------------------------------------
-// The token sets of the grammar
-// -------------------------------------------------------------------------------------------
 
 /// Tokens that are identifiers, including contextual keywords.
 pub(super) const IDENT: TokenSet =

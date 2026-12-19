@@ -29,10 +29,6 @@ use crate::{
 };
 
 impl<'ast> Parser<'_, 'ast, '_> {
-    // ---------------------------------------------------------------------------------------
-    // Terms
-    // ---------------------------------------------------------------------------------------
-
     // test_err recover_let_missing_body
     // let x = 1 in
 
@@ -208,10 +204,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
         }
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Infix expressions
-    // ---------------------------------------------------------------------------------------
-
     /// `infix_expr = infix(Prec::Any)`
     ///
     /// Anything but annotated terms, let-bindings, functions, conditionals, imports and `forall`s.
@@ -288,10 +280,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
     fn operand(&mut self, min_prec: Prec) -> ParseResult<UniTerm<'ast>> {
         self.with_recursion(|p| p.infix(min_prec))
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Applications
-    // ---------------------------------------------------------------------------------------
 
     /// `applicative = applicative_head atom*`
     fn applicative(&mut self) -> ParseResult<UniTerm<'ast>> {
@@ -397,10 +385,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
             body,
         })
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Atoms
-    // ---------------------------------------------------------------------------------------
 
     /// `atom = atom_base field_access*`
     ///
@@ -516,6 +500,11 @@ impl<'ast> Parser<'_, 'ast, '_> {
         })
     }
 
+    /// Whether the input starts with a curried operator, as in `(+)`.
+    fn at_curried_op(&mut self) -> bool {
+        self.nth_at(0, T!['(']) && self.nth_at(1, CURRIED_OPERATOR) && self.nth_at(2, T![')'])
+    }
+
     /// `curried_op = "(" CURRIED_OPERATOR ")"`
     fn curried_op(&mut self) -> Ast<'ast> {
         self.bump(T!['(']);
@@ -526,10 +515,5 @@ impl<'ast> Parser<'_, 'ast, '_> {
         self.bump(T![')']);
 
         eta_expand_operator(kind, self.alloc, pos).spanned(pos)
-    }
-
-    /// Whether the input starts with a curried operator, as in `(+)`.
-    fn at_curried_op(&mut self) -> bool {
-        self.nth_at(0, T!['(']) && self.nth_at(1, CURRIED_OPERATOR) && self.nth_at(2, T![')'])
     }
 }

@@ -71,6 +71,21 @@ impl<'ast> Parser<'_, 'ast, '_> {
         Ok(metadata)
     }
 
+    /// Consume `"|" keyword` if it's what comes next, where `keyword` is one of `keywords`, and
+    /// return the keyword. Otherwise, do nothing and return `None`.
+    ///
+    /// Error messages only list `|` as expected, not the keywords.
+    fn eat_metadata(&mut self, keywords: impl Into<TokenSet>) -> Option<TokenKind> {
+        if !self.at(T![|]) || !self.nth_at(1, keywords) {
+            return None;
+        }
+
+        self.bump(T![|]);
+        let keyword = self.peek();
+        self.bump(keyword);
+        Some(keyword)
+    }
+
     /// ```text
     /// field_annot_atom(typ) = "|" "default"
     ///                       | "|" "force"
@@ -95,21 +110,6 @@ impl<'ast> Parser<'_, 'ast, '_> {
         }
 
         Ok(metadata)
-    }
-
-    /// Consume `"|" keyword` if it's what comes next, where `keyword` is one of `keywords`, and
-    /// return the keyword. Otherwise, do nothing and return `None`.
-    ///
-    /// Error messages only list `|` as expected, not the keywords.
-    fn eat_metadata(&mut self, keywords: impl Into<TokenSet>) -> Option<TokenKind> {
-        if !self.at(T![|]) || !self.nth_at(1, keywords) {
-            return None;
-        }
-
-        self.bump(T![|]);
-        let keyword = self.peek();
-        self.bump(keyword);
-        Some(keyword)
     }
 
     /// Parse any number of annotations with `atom`, and combine them.
