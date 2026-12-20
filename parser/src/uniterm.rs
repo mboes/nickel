@@ -407,7 +407,7 @@ impl<'ast> UniRecord<'ast> {
         }
 
         if let Some(raw_span) = self.includes.first().map(|incl| incl.ident.pos.unwrap()) {
-            return Err(InvalidRecordTypeError::InterpolatedField(raw_span));
+            return Err(InvalidRecordTypeError::HasInclude(raw_span));
         }
 
         // Track the field names we've seen, to check for duplicates.
