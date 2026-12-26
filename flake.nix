@@ -250,7 +250,7 @@
 
       # Given a rust toolchain, provide Nickel's Rust dependencies, Nickel, as
       # well as rust tools (like clippy)
-      mkCraneArtifacts = { rust ? mkRust { }, noRunBench ? false, profile ? "release" }:
+      mkCraneArtifacts = { rust ? mkRust { }, forChecks ? false, profile ? "release" }:
         let
           craneLib = craneOverrideToolchain rust;
 
@@ -266,14 +266,16 @@
           # Build *just* the cargo dependencies, so we can reuse all of that work (e.g. via cachix) when running in CI
           cargoArtifactsDeps = craneLib.buildDepsOnly {
             inherit pname src;
+            # One command per set of features and targets that the checks
+            # compile with.
             buildPhaseCargoCommand = ''
-              cargo check --workspace --locked
-              cargo check --workspace --locked --all-features
-              cargo check --workspace --locked --features=package-experimental
-              cargo build --workspace --locked
-              cargo build --workspace --locked --all-features
-              cargo build --workspace --locked --features=package-experimental
+              cargoWithProfile build --workspace --locked
+              cargoWithProfile test --workspace --locked --no-run
+              cargoWithProfile check --workspace --locked --all-features
+              cargoWithProfile check --workspace --locked --all-features --all-targets
+              cargoWithProfile build --package nickel-lang --locked --features capi
             '';
+            doCheck = false;
 
             # pyo3 needs a Python interpreter in the build environment
             # https://pyo3.rs/v0.17.3/building_and_distribution#configuring-the-python-version
@@ -413,6 +415,14 @@
             extraArgs = {
               inherit env;
               meta.mainProgram = "nickel";
+            } // pkgs.lib.optionalAttrs forChecks {
+              # Reuse this build for what would otherwise rebuild the
+              # workspace: the package management feature, which only changes
+              # the CLI, and the benchmarks.
+              postCheck = ''
+                cargoWithProfile test ${cargoBuildExtraArgs} --package nickel-lang-cli --features package-experimental
+                cargoWithProfile bench ${cargoBuildExtraArgs} --workspace --no-run
+              '';
             };
           });
           # A version of the Nickel CLI with the experimental package management
@@ -494,10 +504,8 @@
 
             pnameSuffix = "-bench";
 
-            # If we aren't running the benchmarks, use the provided profile for maximum cache re-use.
-            # (If we're running the benchmarks, let `cargo bench` choose the profile.)
             buildPhaseCargoCommand = ''
-              cargo bench -p nickel-lang-core ${pkgs.lib.optionalString noRunBench "--no-run --profile ${profile}"}
+              cargo bench -p nickel-lang-core
             '';
 
             doInstallCargoArtifacts = false;
@@ -762,13 +770,11 @@
       };
 
       checks = {
-        inherit (mkCraneArtifacts { noRunBench = true; profile = "dev"; })
-          benchmarks
+        inherit (mkCraneArtifacts { forChecks = true; profile = "dev"; })
           clippy
           checkRustDoc
           nickel-lang
           nickel-lang-c-test
-          nickel-lang-pkg
           rustfmt;
         nickelWasm = buildNickelWasm { profile = "dev"; };
         inherit vscodeExtension stdlibTests;
