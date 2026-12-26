@@ -50,32 +50,15 @@ jobs:
         extra_nix_config: |
           experimental-features = nix-command flakes
           accept-flake-config = true
-          keep-outputs = true
-          keep-derivations = true
-
-    - name: Nix cache
-      uses: nix-community/cache-nix-action@v7
-      with:
-        primary-key: ci-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        restore-prefixes-first-match: ci-${{ runner.os }}-
-        purge: true
-        # This was the only way I could figure out to stop cache-nix-action from
-        # purging the cache that it just created. The "purge: true" above makes
-        # it purge the old cache just before trying to save a new one. This line
-        # makes it not purge anything after saving.
-        purge-prefixes: non-existent-prefix-
-
 
     - name: Run all checks
       run: |
-        # This is basically `nix flake check`, except that it creates extra GC
-        # roots. Then we run a GC to get rid of anything that's unlikely to be
-        # useful to cache.
+        # This is basically `nix flake check`, except that it builds the checks
+        # one after the other and prints their logs.
         SYSTEM=$(nix eval --impure --raw --expr builtins.currentSystem)
         nix eval .#checks.${SYSTEM} --apply builtins.attrNames --json \
           | jq -r '.[]' \
-          | xargs -I {} nix build .#checks.${SYSTEM}.{} --out-link .check-{} --print-build-logs
-        nix store gc
+          | xargs -I {} nix build .#checks.${SYSTEM}.{} --no-link --print-build-logs
 
     # FIXME: this is broken right now: we don't have nickel installed. And I think
     # maybe we'd prefer to use the nickel we just built? Anyway, it was already broken
