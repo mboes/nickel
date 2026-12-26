@@ -5,6 +5,8 @@ on:
       - master
   pull_request:
   merge_group:
+  # Allows running CI on any branch by hand, such as a branch of a fork
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
