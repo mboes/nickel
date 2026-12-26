@@ -3672,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "nickel-lang-cli"
-version = "1.18.0"
+version = "1.19.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "nickel-lang-core"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "anstyle",
  "assert_matches",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "nickel-lang-lsp"
-version = "1.18.0"
+version = "1.19.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -3815,7 +3815,7 @@ dependencies = [
 
 [[package]]
 name = "nickel-lang-package"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "directories",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "nickel-lang-parser"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "assert_matches",
  "bumpalo",
@@ -4450,7 +4450,7 @@ dependencies = [
 
 [[package]]
 name = "py-nickel"
-version = "1.18.0"
+version = "1.19.0"
 dependencies = [
  "codespan-reporting 0.13.1",
  "nickel-lang-core",
