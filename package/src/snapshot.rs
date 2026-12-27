@@ -206,12 +206,8 @@ impl Snapshot {
         let id: ObjectId = id.as_slice().try_into().unwrap();
 
         // Now that we know the object hash, move the fetched repo to the right place in the cache.
-        let precise = PreciseGitPkg {
-            id,
-            url: url.clone(),
-            path: PathBuf::default(),
-        };
-        let path = precise.local_path(config);
+        // Use the repository root itself: joining an empty path would add a trailing separator.
+        let path = repo_root(config, &id);
 
         if path.is_dir() {
             // Because the path includes the git id, we're pretty confident that if it
@@ -220,7 +216,7 @@ impl Snapshot {
         } else {
             info!("Checking out {url} to {}", path.display());
 
-            // Unwrap: the result of `Precise::local_path` always has a parent directory.
+            // Unwrap: the result of `repo_root` always has a parent directory.
             let parent_dir = path.parent().unwrap();
             std::fs::create_dir_all(parent_dir).with_path(parent_dir)?;
             std::fs::rename(tmp_dir.keep(), &path).with_path(path)?;
