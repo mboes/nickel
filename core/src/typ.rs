@@ -321,6 +321,7 @@ impl Subcontract for Type {
             TypeF::Dyn => internals::dynamic(),
             TypeF::Number => internals::num(),
             TypeF::Bool => internals::bool(),
+            TypeF::Null => internals::null(),
             TypeF::String => internals::string(),
             TypeF::ForeignId => internals::foreign_id(),
             // Array Dyn is specialized to array_dyn, which is constant time
@@ -1068,6 +1069,7 @@ impl Type {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::String
             | TypeF::Var(_)
             | TypeF::Record(_)
@@ -1169,7 +1171,12 @@ impl Type {
             },
             TypeF::Var(id) if simplify_vars.type_vars_elide.get(&id).is_some() => TypeF::Dyn,
             // Any ground type in positive position can be entirely elided
-            TypeF::Number | TypeF::String | TypeF::Bool | TypeF::Symbol | TypeF::ForeignId
+            TypeF::Number
+            | TypeF::String
+            | TypeF::Bool
+            | TypeF::Null
+            | TypeF::Symbol
+            | TypeF::ForeignId
                 if matches!(polarity, Polarity::Positive) =>
             {
                 TypeF::Dyn
@@ -1293,6 +1300,7 @@ impl Traverse<Type> for Type {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::String
             | TypeF::ForeignId
             | TypeF::Symbol

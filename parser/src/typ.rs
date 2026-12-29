@@ -260,6 +260,8 @@ pub enum TypeF<Ty, RRows, ERows, Te> {
     Number,
     /// A boolean.
     Bool,
+    /// The type of `null`, whose only value is `null`.
+    Null,
     /// A string literal.
     String,
     /// A symbol.
@@ -518,6 +520,7 @@ impl<Ty, RRows, ERows, Te> TypeF<Ty, RRows, ERows, Te> {
             TypeF::Dyn => Ok(TypeF::Dyn),
             TypeF::Number => Ok(TypeF::Number),
             TypeF::Bool => Ok(TypeF::Bool),
+            TypeF::Null => Ok(TypeF::Null),
             TypeF::String => Ok(TypeF::String),
             TypeF::ForeignId => Ok(TypeF::ForeignId),
             TypeF::Symbol => Ok(TypeF::Symbol),

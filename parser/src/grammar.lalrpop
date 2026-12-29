@@ -1519,6 +1519,7 @@ TypeBuiltin: TypeUnr<'ast> = {
      "Dyn" => TypeF::Dyn,
      "Number" => TypeF::Number,
      "Bool" => TypeF::Bool,
+     "Null" => TypeF::Null,
      "String" => TypeF::String,
 }
 
@@ -1673,6 +1674,7 @@ extern {
         "Dyn" => Token::Normal(NormalToken::Dyn),
         "String" => Token::Normal(NormalToken::String),
         "Bool" => Token::Normal(NormalToken::Bool),
+        "Null" => Token::Normal(NormalToken::NullType),
         "Array" => Token::Normal(NormalToken::Array),
 
         "typeof" => Token::Normal(NormalToken::Typeof),

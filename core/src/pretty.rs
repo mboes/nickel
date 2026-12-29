@@ -1080,6 +1080,7 @@ impl<'a> Pretty<'a, Allocator> for &Type {
             Dyn => allocator.text("Dyn"),
             Number => allocator.text("Number"),
             Bool => allocator.text("Bool"),
+            Null => allocator.text("Null"),
             String => allocator.text("String"),
             Array(ty) => if ty.fmt_is_atom() {
                 docs![allocator, "Array", allocator.line(), ty.as_ref()].nest(2)

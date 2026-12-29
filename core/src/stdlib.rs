@@ -70,6 +70,7 @@ pub mod internals {
 
     generate_accessor!(num);
     generate_accessor!(bool);
+    generate_accessor!(null);
     generate_accessor!(foreign_id);
     generate_accessor!(string);
 

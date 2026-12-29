@@ -84,6 +84,7 @@ impl IsAtom for Type<'_> {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::String
             | TypeF::Var(_)
             | TypeF::Record(_)
@@ -1189,6 +1190,7 @@ impl<'a> Pretty<'a, Allocator> for &Type<'_> {
             Dyn => allocator.text("Dyn"),
             Number => allocator.text("Number"),
             Bool => allocator.text("Bool"),
+            Null => allocator.text("Null"),
             String => allocator.text("String"),
             Array(ty) => if ty.is_atom() {
                 docs![allocator, "Array", allocator.line(), *ty].nest(2)

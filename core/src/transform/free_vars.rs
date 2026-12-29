@@ -106,6 +106,7 @@ impl CollectFreeVars for Type {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::String
             | TypeF::ForeignId
             | TypeF::Symbol

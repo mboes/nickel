@@ -77,7 +77,7 @@
       "patterns": [
         {
           "name": "support.class",
-          "match": "\\b(Number|Bool|Dyn|String|Array)\\b"
+          "match": "\\b(Number|Bool|Null|Dyn|String|Array)\\b"
         }
       ]
     },

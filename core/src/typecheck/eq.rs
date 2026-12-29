@@ -579,6 +579,7 @@ impl<'ast> TypeEqBounded<'ast> for UnifType<'ast> {
                     (TypeF::Dyn, TypeF::Dyn)
                     | (TypeF::Number, TypeF::Number)
                     | (TypeF::Bool, TypeF::Bool)
+                    | (TypeF::Null, TypeF::Null)
                     | (TypeF::Symbol, TypeF::Symbol)
                     | (TypeF::String, TypeF::String) => true,
                     (

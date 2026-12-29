@@ -117,6 +117,7 @@ impl<'ast> TraverseAlloc<'ast, Type<'ast>> for Type<'ast> {
             TypeF::Dyn
             | TypeF::Number
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::String
             | TypeF::ForeignId
             | TypeF::Symbol

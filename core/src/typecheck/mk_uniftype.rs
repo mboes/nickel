@@ -163,5 +163,6 @@ generate_builder!(dynamic, Dyn);
 generate_builder!(str, String);
 generate_builder!(num, Number);
 generate_builder!(bool, Bool);
+generate_builder!(null, Null);
 generate_builder!(sym, Symbol);
 generate_builder!(foreign_id, ForeignId);

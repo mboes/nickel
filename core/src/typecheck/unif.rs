@@ -1233,6 +1233,7 @@ impl<'ast> Unify<'ast> for UnifType<'ast> {
                 (TypeF::Dyn, TypeF::Dyn)
                 | (TypeF::Number, TypeF::Number)
                 | (TypeF::Bool, TypeF::Bool)
+                | (TypeF::Null, TypeF::Null)
                 | (TypeF::String, TypeF::String)
                 | (TypeF::Symbol, TypeF::Symbol) => Ok(()),
                 (TypeF::Array(uty1), TypeF::Array(uty2)) => uty1.unify(*uty2, state, ctxt),

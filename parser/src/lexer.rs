@@ -92,6 +92,8 @@ pub enum NormalToken<'input> {
     Number,
     #[token("Bool")]
     Bool,
+    #[token("Null")]
+    NullType,
     #[token("String")]
     String,
     #[token("Array")]
@@ -432,6 +434,7 @@ pub const KEYWORDS: &[&str] = &[
     "Dyn",
     "Number",
     "Bool",
+    "Null",
     "String",
     "Array",
     "if",

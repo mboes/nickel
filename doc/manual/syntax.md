@@ -1133,8 +1133,8 @@ constructors we've just listed), and types can appear anywhere.
 
 Nickel features the following builtin types and type constructors:
 
-- Primitive types: `Number`, `String`, `Bool`, and `Dyn` (the dynamic type, which
-  represents any value)
+- Primitive types: `Number`, `String`, `Bool`, `Null` (whose only value is
+  `null`), and `Dyn` (the dynamic type, which represents any value)
 - Arrays: `Array <type>` is an array whose elements are of type `<type>`.
 - Dictionaries: `{_ : <type>}` is a record whose fields are of type `<type>`.
 - Enums: `[| 'tag1 <type1?>, .., 'tagn <typen?>|]` is an enumeration comprised of

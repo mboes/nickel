@@ -25,6 +25,13 @@
     else
       'Error {},
 
+  # Contract for the `Null` type.
+  "$null" = fun _label value =>
+    if value == null then
+      'Ok value
+    else
+      'Error {},
+
   # Contract for the `String` type.
   "$string" = fun _label value =>
     if %typeof% value == 'String then

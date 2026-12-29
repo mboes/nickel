@@ -7,9 +7,11 @@
 //! The subsumption rule is applied when switching from inference mode to checking mode, as
 //! customary in bidirectional type checking.
 //!
-//! Currently, there is one core subtyping axiom:
+//! Currently, there are two core subtyping axioms:
 //!
 //! - Record / Dictionary : `{a1 : T1,...,an : Tn} <: {_ : U}` if for every n `Tn <: U`
+//! - Null / Dyn : `Null <: Dyn`. Before the `Null` type existed, `null` was typed as `Dyn`, so this
+//!   keeps `null` usable where `Dyn` is expected.
 //!
 //! The subtyping relation is extended to a congruence on other type constructors in the obvious
 //! way:
@@ -166,6 +168,17 @@ impl<'ast> SubsumedBy<'ast> for UnifType<'ast> {
                 .clone()
                 .subsumed_by(rrows2.clone(), state, ctxt)
                 .map_err(|err| err.into_unif_err(mk_uty_record!(;rrows2), mk_uty_record!(;rrows1))),
+            // Null <: Dyn
+            (
+                UnifType::Concrete {
+                    typ: TypeF::Null,
+                    ..
+                },
+                UnifType::Concrete {
+                    typ: TypeF::Dyn,
+                    ..
+                },
+            ) => Ok(()),
             // T <: U if T = U
             (inferred, checked) => checked.unify(inferred, state, &ctxt),
         }

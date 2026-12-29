@@ -185,6 +185,7 @@ Let us now have a quick tour of the type system. The basic types are:
     might incur rounding errors.
 - `String`: a string, which must always be valid UTF8.
 - `Bool`: a boolean, that is either `true` or `false`.
+- `Null`: the type of `null`, which is its only value.
 
 The following type constructors are available:
 
@@ -289,8 +290,8 @@ a dictionary of numbers. In the typing jargon, `{foo : Number}` is said to be a
 of `U`: whenever a value of type `U` is expected, we can use a value of type `T`
 as well.
 
-Currently, Nickel supports the following subtyping rule which generalizes the
-example above:
+Currently, Nickel supports the following subtyping rules. The first one
+generalizes the example above:
 
 - **Record/Dictionary** subtyping :
   `{ field1 : T1, ..., fieldn : Tn } <: { _ : T }` if for each `i`, `Ti <: T`
@@ -302,6 +303,17 @@ example above:
   ```nickel
   let occurrences : {a : Number, b : Number, c : Number} = {a = 1, b = 3, c = 0} in
   std.record.map (fun char count => count + 1) occurrences : {_ : Number}
+  ```
+
+- **Null/Dyn** subtyping: `Null <: Dyn`. That is, `null` can be used where a
+  value of type `Dyn` is expected. Before the `Null` type existed, `null` was
+  given the type `Dyn`, and this rule keeps such code working.
+
+  Example:
+
+  ```nickel
+  let nothing : Null = null in
+  { value = nothing } : { _ : Dyn }
   ```
 
 Subtyping extends to type constructors in the following way:

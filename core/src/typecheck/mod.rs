@@ -263,6 +263,7 @@ impl VarLevelUpperBound for UnifTypeUnr<'_> {
         match self {
             TypeF::Dyn
             | TypeF::Bool
+            | TypeF::Null
             | TypeF::Number
             | TypeF::String
             | TypeF::ForeignId
@@ -1770,6 +1771,7 @@ impl<'ast> Walk<'ast> for &'ast Type<'ast> {
        TypeF::Dyn
        | TypeF::Number
        | TypeF::Bool
+       | TypeF::Null
        | TypeF::String
        | TypeF::ForeignId
        | TypeF::Symbol
@@ -2037,9 +2039,9 @@ impl<'ast> Check<'ast> for &'ast Ast<'ast> {
 
         match &self.node {
             Node::ParseError(_) => Ok(()),
-            // null is inferred to be of type Dyn
-            Node::Null => ty
-                .unify(mk_uniftype::dynamic(), state, &ctxt)
+            // `null` has type `Null`, which is subsumed by `Dyn` (see the `subtyping` module).
+            Node::Null => mk_uniftype::null()
+                .subsumed_by(ty, state, ctxt)
                 .map_err(|err| err.into_typecheck_err(state, self.pos)),
             Node::Bool(_) => ty
                 .unify(mk_uniftype::bool(), state, &ctxt)
