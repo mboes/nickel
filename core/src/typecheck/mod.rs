@@ -2278,7 +2278,15 @@ impl<'ast> Check<'ast> for &'ast Ast<'ast> {
                 // A match expression is a special kind of function. Thus it's typed as `a -> b`, where
                 // `a` is a type determined by the patterns and `b` is the type of each match arm.
                 let arg_type = state.table.fresh_type_uvar(ctxt.var_level);
-                let return_type = state.table.fresh_type_uvar(ctxt.var_level);
+                // If the expected return type is already known, check the arms against it, so that
+                // subtyping applies to them, and errors point at the offending arm.
+                let return_type = match ty.clone().into_root(state.table) {
+                    UnifType::Concrete {
+                        typ: TypeF::Arrow(_, codomain),
+                        ..
+                    } => *codomain,
+                    _ => state.table.fresh_type_uvar(ctxt.var_level),
+                };
 
                 // Express the constraint that all the arms of the match expression should have a
                 // compatible type and that each guard must be a boolean.
