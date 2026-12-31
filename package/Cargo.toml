@@ -33,7 +33,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 insta = { workspace = true, features = ["filters"] }
-gix = { workspace = true, features = ["blocking-http-transport-reqwest-rust-tls"]}
 glob.workspace = true
 libtest-mimic.workspace = true
 nickel-lang-utils.workspace = true
